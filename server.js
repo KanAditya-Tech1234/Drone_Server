@@ -14,6 +14,23 @@ const numberEnv = (name, fallback) => {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
 
+// A readable reason for a failed database connection, with a hint what to fix.
+// Anything that looks like a connection string is hidden, so the password never reaches the log.
+function explainDbError(err) {
+  const msg = String(err && err.message || err).replace(/mongodb(\+srv)?:\/\/\S+/gi, 'mongodb://<hidden>');
+  let hint = 'Check MONGODB_URI, the database user and Atlas Network Access.';
+  if (/auth|credential|password/i.test(msg)) {
+    hint = 'Wrong user name or password in MONGODB_URI (Atlas → Database Access). If the password has special characters such as @ : / ? # %, URL-encode them or choose a password with letters and digits only.';
+  } else if (err && (err.name === 'MongoParseError' || /invalid scheme|URI/i.test(msg))) {
+    hint = 'MONGODB_URI is not a valid connection string. It must start with mongodb+srv:// and have no spaces or quotes around it.';
+  } else if (/ENOTFOUND|querySrv|ENODATA/i.test(msg)) {
+    hint = 'The cluster address in MONGODB_URI was not found. Copy the string again from Atlas → Connect → Drivers.';
+  } else if (err && err.name === 'MongoServerSelectionError' || /timed out|ECONNREFUSED|ssl|tls/i.test(msg)) {
+    hint = 'The server could not reach Atlas. In Atlas → Network Access add 0.0.0.0/0 (allow access from anywhere) and wait until it is Active.';
+  }
+  return `${err && err.name ? err.name + ': ' : ''}${msg.slice(0, 300)}\n  → ${hint}`;
+}
+
 // Starts the server. Returns { server, store, close() }.
 async function start({
   uri = process.env.MONGODB_URI,
@@ -30,8 +47,7 @@ async function start({
     await store.connect();
   } catch (err) {
     await store.close().catch(() => {});
-    // The driver's message never contains the password, but keep it short anyway.
-    throw new Error(`Cannot reach the MongoDB database (${err.name}). Check MONGODB_URI, the database user and Atlas Network Access.`);
+    throw new Error(`Cannot reach the MongoDB database: ${explainDbError(err)}`);
   }
 
   const sessionSecret = process.env.SESSION_SECRET || await store.sessionSecret();
