@@ -1,0 +1,32 @@
+# Render blueprint: one free web service. MONGODB_URI is entered by hand in the
+# Render dashboard (sync: false), so it is never stored in this repository.
+services:
+  - type: web
+    name: drone-tag
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: drone_tag
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DEFAULT_INTERVAL_MS
+        value: "10000"
+      - key: OFFLINE_AFTER_SECONDS
+        value: "300"
+      - key: MAX_DRONE_SPEED_MPS
+        value: "50"
+      - key: MAX_IMAGES
+        value: "2000"
+      - key: ALLOW_RESET
+        value: "false"
+      # The test-only in-memory MongoDB is not downloaded on Render.
+      - key: MONGOMS_DISABLE_POSTINSTALL
+        value: "1"

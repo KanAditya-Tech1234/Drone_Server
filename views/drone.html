@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drone dashboard · Drone Tag</title>
+  <link rel="icon" href="/images/logo.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><img src="/images/logo.png" alt="Drone Tag logo"><span>Drone Tag</span></a>
+    <nav class="nav">
+      <a href="/">Live map</a>
+      <a href="/drone" class="active">Drone dashboard</a>
+    </nav>
+    <button id="logout" class="btn small" type="button">Log out</button>
+  </header>
+  <main>
+    <div class="toolbar">
+      <label for="tracker">Drone</label>
+      <select id="tracker" aria-label="Choose a drone"></select>
+      <label for="flight">Flight</label>
+      <select id="flight" aria-label="Choose a flight"></select>
+      <span class="grow"></span>
+      <a id="exportCsv" class="btn" href="#">Export CSV</a>
+    </div>
+    <p id="message" class="muted"></p>
+
+    <div id="chips" class="chips"></div>
+
+    <div id="rangeBar" class="range-bar">
+      <span id="rangeText"></span>
+      <button id="clearRange" class="btn small" type="button">Show whole flight</button>
+    </div>
+
+    <section class="tiles" aria-label="Flight summary">
+      <div class="tile"><div class="name">Distance flown</div><div class="value" id="tFlown">–</div><div class="sub" id="tFlownSub"></div></div>
+      <div class="tile"><div class="name">Straight line start → end</div><div class="value" id="tStraight">–</div><div class="sub" id="tStraightSub"></div></div>
+      <div class="tile"><div class="name">Start–end box</div><div class="value" id="tBox">–</div><div class="sub" id="tBoxSub"></div></div>
+      <div class="tile"><div class="name">Total acres</div><div class="value" id="tAcres">–</div><div class="sub" id="tAcresSub"></div></div>
+    </section>
+
+    <section class="card map-card">
+      <div class="map-options">
+        <label><input type="checkbox" id="showArea"> Show flight area box</label>
+        <label><input type="checkbox" id="showStartEnd"> Show start–end box</label>
+        <span class="muted small">Click a point to measure from the start to it; use “Set as start” in its popup to move the start.</span>
+      </div>
+      <div id="flightMap" aria-label="Flight path map"></div>
+    </section>
+
+    <div class="grid2">
+      <section class="card">
+        <h2>GPS data <span class="muted small">(newest first)</span></h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Latitude</th><th>Longitude</th><th>Altitude</th><th>Time (IST)</th>
+                <th>Flight ID</th><th>Battery health</th><th>Battery status</th><th>Flight acres</th><th>Session acres</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Images</h2>
+        <div id="thumbs" class="thumbs"></div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="viewer" class="viewer">
+    <img id="viewerImg" alt="">
+    <div class="bar"><span id="viewerText"></span><span><a id="viewerOpen" class="btn small" target="_blank" rel="noopener">Open original</a> <button id="viewerClose" class="btn small" type="button">Close</button></span></div>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/js/geo.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/drone.js"></script>
+</body>
+</html>

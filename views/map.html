@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live map · Drone Tag</title>
+  <link rel="icon" href="/images/logo.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><img src="/images/logo.png" alt="Drone Tag logo"><span>Drone Tag</span></a>
+    <nav class="nav">
+      <a href="/" class="active">Live map</a>
+      <a href="/drone">Drone dashboard</a>
+    </nav>
+    <button id="logout" class="btn small" type="button">Log out</button>
+  </header>
+  <main>
+    <div class="map-layout">
+      <div id="liveMap" aria-label="Map of all drones"></div>
+      <aside class="card side">
+        <h2>Drones</h2>
+        <ul id="droneList" class="drone-list"></ul>
+        <p id="status" class="muted small"></p>
+      </aside>
+    </div>
+  </main>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/map.js"></script>
+</body>
+</html>

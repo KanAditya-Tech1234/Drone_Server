@@ -1,0 +1,22 @@
+{
+  "name": "drone-tag",
+  "version": "2.0.0",
+  "description": "Drone Tag: drones send GPS positions and photos to one API; everything is stored in MongoDB Atlas and shown on a live map and a drone dashboard",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "mongodb": "^6.12.0",
+    "multer": "^2.0.2"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.1.4"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

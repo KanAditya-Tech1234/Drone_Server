@@ -1,0 +1,415 @@
+{
+  "info": {
+    "name": "Drone Tag API (MongoDB)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Drone Tag device API. Set the collection variable baseUrl to http://localhost:3000 or your Render URL (https://<name>.onrender.com). The device API needs no login."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "trackerId",
+      "value": "DRONE-01"
+    },
+    {
+      "key": "camId",
+      "value": "CAM-01"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health",
+        "description": "Server and database status, storage used (MB)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST /api/data",
+      "item": [
+        {
+          "name": "A) JSON position (all fields)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"TrackerId\": \"{{trackerId}}\",\n  \"Latitude\": \"23.057984\",\n  \"Longitude\": \"72.521018\",\n  \"Altitude\": \"15\",\n  \"Timestamp\": \"2026-11-20 10:00:00\",\n  \"FlightId\": 12,\n  \"BatteryHealth\": 96,\n  \"BatteryStatus\": \"GOOD\",\n  \"FlightAcres\": 2.5,\n  \"SessionAcres\": 7.25,\n  \"TotalAcres\": 152.75\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/data",
+            "description": "A GPS position as JSON. Every reply carries intervalMs: the delay before the next upload."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('intervalMs in reply', () => pm.expect(pm.response.json()).to.have.property('intervalMs'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B) form-data with image",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "TrackerId",
+                  "value": "{{trackerId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "Latitude",
+                  "value": "23.057984",
+                  "type": "text"
+                },
+                {
+                  "key": "Longitude",
+                  "value": "72.521018",
+                  "type": "text"
+                },
+                {
+                  "key": "Altitude",
+                  "value": "15",
+                  "type": "text"
+                },
+                {
+                  "key": "Timestamp",
+                  "value": "2026-11-20 10:00:00",
+                  "type": "text"
+                },
+                {
+                  "key": "FlightId",
+                  "value": "12",
+                  "type": "text"
+                },
+                {
+                  "key": "BatteryHealth",
+                  "value": "96",
+                  "type": "text"
+                },
+                {
+                  "key": "BatteryStatus",
+                  "value": "GOOD",
+                  "type": "text"
+                },
+                {
+                  "key": "FlightAcres",
+                  "value": "2.5",
+                  "type": "text"
+                },
+                {
+                  "key": "SessionAcres",
+                  "value": "7.25",
+                  "type": "text"
+                },
+                {
+                  "key": "TotalAcres",
+                  "value": "152.75",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": [],
+                  "description": "Choose any image file (JPEG, PNG, WebP, HEIC ...), max 15 MB"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/data",
+            "description": "Text fields + optional file field \"image\". In the Body tab, pick a file for \"image\" first."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('intervalMs in reply', () => pm.expect(pm.response.json()).to.have.property('intervalMs'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "C) raw image body (camera board)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/jpeg"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": ""
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/data?trackerId={{camId}}&lat=23.0583&lon=72.5214&alt=20&ts=2026-10-27%2010:00:20&filename=photo.jpg&FlightId=12&BatteryHealth=94&BatteryStatus=GOOD&FlightAcres=2.5&SessionAcres=7.25&TotalAcres=152.75",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "data"
+              ],
+              "query": [
+                {
+                  "key": "trackerId",
+                  "value": "{{camId}}"
+                },
+                {
+                  "key": "lat",
+                  "value": "23.0583"
+                },
+                {
+                  "key": "lon",
+                  "value": "72.5214"
+                },
+                {
+                  "key": "alt",
+                  "value": "20"
+                },
+                {
+                  "key": "ts",
+                  "value": "2026-10-27%2010:00:20"
+                },
+                {
+                  "key": "filename",
+                  "value": "photo.jpg"
+                },
+                {
+                  "key": "FlightId",
+                  "value": "12"
+                },
+                {
+                  "key": "BatteryHealth",
+                  "value": "94"
+                },
+                {
+                  "key": "BatteryStatus",
+                  "value": "GOOD"
+                },
+                {
+                  "key": "FlightAcres",
+                  "value": "2.5"
+                },
+                {
+                  "key": "SessionAcres",
+                  "value": "7.25"
+                },
+                {
+                  "key": "TotalAcres",
+                  "value": "152.75"
+                }
+              ]
+            },
+            "description": "The image file itself is the body; the details go in the URL. In the Body tab (binary), select an image file first."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('intervalMs in reply', () => pm.expect(pm.response.json()).to.have.property('intervalMs'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Set upload delay (intervalMs)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"intervalMs\": 10000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/data",
+            "description": "Sets the delay the drones wait between uploads (1000..300000 ms)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('intervalMs in reply', () => pm.expect(pm.response.json()).to.have.property('intervalMs'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refused: FlightId 1.5 (expect 400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"TrackerId\": \"{{trackerId}}\",\n  \"Latitude\": \"23.057984\",\n  \"Longitude\": \"72.521018\",\n  \"Altitude\": \"15\",\n  \"Timestamp\": \"2026-11-20 10:00:00\",\n  \"FlightId\": 1.5,\n  \"BatteryHealth\": 96,\n  \"BatteryStatus\": \"GOOD\",\n  \"FlightAcres\": 2.5,\n  \"SessionAcres\": 7.25,\n  \"TotalAcres\": 152.75\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/data",
+            "description": "Shows the error reply. Nothing is stored."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GET /api/data",
+      "item": [
+        {
+          "name": "One drone",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/data/{{trackerId}}",
+            "description": "That drone's flights, points and images (not the image bytes)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "One drone, only newer points (?since=)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/data/{{trackerId}}?since=0",
+            "description": "Only points with seq greater than since."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Newest image of a drone",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/data/{{camId}}?photo=latest",
+            "description": "The image exactly as uploaded."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "All drones (Live map)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/data",
+            "description": "Every drone, with trackerStatus (each drone's latest flight)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
