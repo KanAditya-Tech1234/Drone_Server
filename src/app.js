@@ -5,11 +5,11 @@ const express = require('express');
 const multer = require('multer');
 const { createAuth } = require('./auth');
 const { readReport, hasCoordinates } = require('./fields');
-const { sniffImageType, resolveImageType } = require('./images');
 const { buildSessions } = require('./sessions');
 const { pointsToCsv, toIST } = require('./csv');
 
-const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+// Big enough that an old camera upload is read and thrown away instead of refused.
+const MAX_BODY_BYTES = 15 * 1024 * 1024;
 const MAX_JSON_BYTES = 1024 * 1024;
 const MIN_INTERVAL_MS = 1000;
 const MAX_INTERVAL_MS = 300000;
@@ -19,7 +19,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self' https://unpkg.com",
   "style-src 'self' 'unsafe-inline' https://unpkg.com",
-  "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://unpkg.com",
+  "img-src 'self' data: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://server.arcgisonline.com https://unpkg.com",
   "connect-src 'self'",
   "font-src 'self'",
   "object-src 'none'",
@@ -31,8 +31,18 @@ const CSP = [
 // Express 4 does not catch errors thrown by async handlers by itself.
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-const photoUrl = (trackerId, id) => `/api/data/${encodeURIComponent(trackerId)}?photo=${encodeURIComponent(id)}`;
 const fail = (res, code, message, extra = {}) => res.status(code).json({ status: 'error', message, ...extra });
+
+// Images are not stored. A file inside form-data (older firmware) is read and
+// dropped as it streams in, never kept in memory; the text fields are still used.
+const discardFiles = {
+  _handleFile(req, file, cb) {
+    file.stream.on('error', cb);
+    file.stream.on('end', () => cb(null, {}));
+    file.stream.resume();
+  },
+  _removeFile(req, file, cb) { cb(null); },
+};
 
 function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset = false, now = Date.now, startedAt = new Date().toISOString() }) {
   const app = express();
@@ -90,12 +100,12 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
   // POST /api/data
   // ------------------------------------------------------------------
   const formUpload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_IMAGE_BYTES, files: 1, fields: 50, fieldSize: 64 * 1024 },
+    storage: discardFiles,
+    limits: { fileSize: MAX_BODY_BYTES, files: 5, fields: 50, fieldSize: 64 * 1024 },
   });
   function readBody(req, res, next) {
     if (req.is('multipart/form-data')) return formUpload.any()(req, res, next);
-    return express.raw({ type: () => true, limit: MAX_IMAGE_BYTES })(req, res, next);
+    return express.raw({ type: () => true, limit: MAX_BODY_BYTES })(req, res, next);
   }
 
   async function handleSetting(data, res) {
@@ -113,41 +123,30 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
     return res.json({ status: 'ok', message: 'delay updated', intervalMs });
   }
 
-  async function save(res, data, image) {
-    const { errors, report } = readReport(data, { hasImage: !!image });
+  async function save(res, data) {
+    const { errors, report } = readReport(data);
     if (errors.length) return fail(res, 400, errors.join('; '));
     const receivedAt = new Date(now()).toISOString();
-    const result = await store.storeReport(report, image, receivedAt);
-    console.log(`[${receivedAt}] ${report.trackerId}` +
-      (report.hasFix ? ` -> ${report.lat}, ${report.lon}` : ' (no GPS fix)') +
-      (image ? ` + ${image.mime} ${Math.round(image.buffer.length / 1024)} KB` : ''));
-    return res.json({ status: 'ok', intervalMs: store.intervalMs, photoId: result.photoId });
+    await store.storeReport(report, receivedAt);
+    console.log(`[${receivedAt}] ${report.trackerId} -> ${report.lat}, ${report.lon}`);
+    return res.json({ status: 'ok', intervalMs: store.intervalMs });
   }
 
   app.post('/api/data', readBody, wrap(async (req, res) => {
-    // ---- B) form-data ----
+    // ---- B) form-data (a file in it is ignored) ----
     if (req.is('multipart/form-data')) {
       const fields = req.body || {};
-      const file = (req.files || [])[0];
-      if (!file && !hasCoordinates(fields) && (fields.intervalMs !== undefined || fields.action !== undefined)) {
+      if (!hasCoordinates(fields) && (fields.intervalMs !== undefined || fields.action !== undefined)) {
         return handleSetting(fields, res);
       }
-      let image = null;
-      if (file) {
-        const mime = resolveImageType(file.buffer, file.mimetype, file.originalname);
-        if (!mime) return fail(res, 400, `"${String(file.originalname).slice(0, 100)}" is not an image file (SVG is not accepted)`);
-        image = { buffer: file.buffer, mime, originalName: file.originalname || null };
-      }
-      return save(res, fields, image);
+      return save(res, fields);
     }
 
     const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    if (body.length === 0) return fail(res, 400, 'empty body — send JSON, form-data or an image file');
 
     // ---- A) JSON ---- (worked out from the body: a modem may send a wrong Content-Type)
-    const isImageBytes = !!sniffImageType(body);
     const looksLikeJson = /^\s*[{[]/.test(body.toString('utf8', 0, 16));
-    if (!isImageBytes && (looksLikeJson || req.is('application/json'))) {
+    if (body.length && (looksLikeJson || req.is('application/json'))) {
       if (body.length > MAX_JSON_BYTES) return fail(res, 413, 'JSON body too large (max 1 MB)');
       let data;
       try {
@@ -156,46 +155,22 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
         return fail(res, 400, 'invalid JSON');
       }
       if (!data || typeof data !== 'object' || Array.isArray(data)) return fail(res, 400, 'JSON body must be an object');
-      if (data.Image !== undefined || data.image !== undefined) {
-        return fail(res, 400, 'images are not accepted inside JSON — send the image file as form-data or as the raw request body');
-      }
       if (!hasCoordinates(data) && (data.intervalMs !== undefined || data.action !== undefined)) {
         return handleSetting(data, res);
       }
-      return save(res, data, null);
+      return save(res, data);
     }
 
-    // ---- C) raw image file, details in the URL ----
-    const mime = resolveImageType(body, req.get('Content-Type'), req.query.filename);
-    if (!mime) return fail(res, 400, 'body is not an image — send JSON, form-data, or an image file with Content-Type image/...');
-    const originalName = req.query.filename ? String(req.query.filename).slice(0, 200) : null;
-    return save(res, req.query, { buffer: body, mime, originalName });
+    // ---- Older camera firmware: position in the URL, the body (an image) is ignored ----
+    if (hasCoordinates(req.query)) return save(res, req.query);
+    return fail(res, 400, body.length
+      ? 'send the position as JSON or form-data (images are not stored)'
+      : 'empty body — send the position as JSON or form-data');
   }));
 
   // ------------------------------------------------------------------
   // GET /api/data/<TrackerId>  and  GET /api/data
   // ------------------------------------------------------------------
-  async function sendPhoto(req, res, trackerKey, trackerId) {
-    const id = String(req.query.photo);
-    const file = await store.findPhoto(trackerKey, id);
-    if (!file) {
-      return fail(res, 404, trackerId === undefined
-        ? 'image not found (it may have been deleted)'
-        : `image not found for tracker "${trackerId}"`);
-    }
-    const name = String((file.metadata && file.metadata.originalName) || file.filename || 'image').replace(/[^\w.\- ]/g, '_');
-    res.set({
-      'Content-Type': (file.metadata && file.metadata.mime) || 'application/octet-stream',
-      'Content-Length': String(file.length),
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Disposition': `inline; filename="${name}"`,
-      'Cache-Control': id === 'latest' ? 'no-store' : 'public, max-age=86400',
-    });
-    const stream = store.openPhoto(file);
-    stream.on('error', () => { if (!res.headersSent) fail(res, 404, 'image data missing'); else res.destroy(); });
-    stream.pipe(res);
-  }
-
   app.get('/api/data/:trackerId?', wrap(async (req, res) => {
     const trackerId = req.params.trackerId;
     const trackerKey = trackerId === undefined ? null : String(trackerId).toLowerCase();
@@ -203,10 +178,9 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
     if (trackerKey !== null && !(await store.hasAny(trackerKey))) {
       return fail(res, 404, `no data for tracker "${trackerId}"`, { trackers: await store.trackerList() });
     }
-    if (req.query.photo !== undefined) return sendPhoto(req, res, trackerKey, trackerId);
 
-    const [allPoints, photos, trackers, seq] = await Promise.all([
-      store.pointsOf(trackerKey), store.photosOf(trackerKey), store.trackerList(), store.currentSeq(),
+    const [allPoints, trackers, seq] = await Promise.all([
+      store.pointsOf(trackerKey), store.trackerList(), store.currentSeq(),
     ]);
 
     const distanceBySeq = new Map();
@@ -230,18 +204,14 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
 
     const out = p => {
       const o = { ...p };
-      if (p.photoId) o.photoUrl = photoUrl(p.trackerId, p.photoId);
-      else delete o.photoId;
       if (distanceBySeq.has(p.seq)) o.distanceFromStartM = distanceBySeq.get(p.seq);
       if (jumpSeqs.has(p.seq)) o.gpsJump = true;
       return o;
     };
-    const photoOut = p => ({ ...p, url: photoUrl(p.trackerId, p.id) });
 
     const since = req.query.since === undefined || req.query.since === '' ? NaN : Number(req.query.since);
     const points = Number.isFinite(since) ? allPoints.filter(p => p.seq > since) : allPoints;
     const latest = allPoints[allPoints.length - 1] || null;
-    const latestPhoto = photos[photos.length - 1] || null;
 
     res.set('Cache-Control', 'no-store').json({
       status: 'ok',
@@ -251,12 +221,9 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
       serverTime: new Date(now()).toISOString(),
       seq,
       pointCount: allPoints.length,
-      photoCount: photos.length,
       ...extra,
       latest: latest && out(latest),
-      latestPhoto: latestPhoto && photoOut(latestPhoto),
       points: points.map(out),
-      photos: photos.map(photoOut),
     });
   }));
 
@@ -270,8 +237,7 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
     const distanceBySeq = new Map();
     sessionsOf(points, distanceBySeq, null);
     const rows = points.map(p => ({ ...p, distanceFromStartM: distanceBySeq.get(p.seq) }));
-    const base = `${req.protocol}://${req.get('host')}`;
-    const csv = pointsToCsv(rows, p => base + photoUrl(p.trackerId, p.photoId));
+    const csv = pointsToCsv(rows);
     const safe = trackerId.replace(/[^A-Za-z0-9._-]/g, '_');
     const day = toIST(new Date(now()).toISOString()).slice(0, 10);
     res.set({
@@ -294,10 +260,10 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
   app.use((err, req, res, next) => {
     if (res.headersSent) return res.destroy();
     if (err instanceof multer.MulterError) {
-      if (err.code === 'LIMIT_FILE_SIZE') return fail(res, 413, 'image too large (max 15 MB)');
+      if (err.code === 'LIMIT_FILE_SIZE') return fail(res, 413, 'file too large (max 15 MB)');
       return fail(res, 400, `form-data error: ${err.message}`);
     }
-    if (err.type === 'entity.too.large') return fail(res, 413, 'body too large (max 15 MB for an image, 1 MB for JSON)');
+    if (err.type === 'entity.too.large') return fail(res, 413, 'body too large (max 1 MB for JSON)');
     if (err.type === 'request.aborted') return;
     if (err.status && err.status < 500) return fail(res, err.status, 'bad request');
     console.error('Error:', err.message);

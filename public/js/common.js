@@ -105,12 +105,36 @@
     return body;
   }
 
-  function tiles() {
-    return {
-      url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      options: { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' },
-    };
+  // Street map and satellite photos, with a switch in the map's top-right corner.
+  // The choice is remembered, so both pages open with the view last used.
+  const BASE_KEY = 'dt-base-layer';
+  function addBaseLayers(map) {
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+    });
+    const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+    const satellite = L.layerGroup([
+      L.tileLayer(`${esri}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, {
+        maxZoom: 19, maxNativeZoom: 18,
+        attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics',
+      }),
+      // Place names and borders on top of the photos.
+      L.tileLayer(`${esri}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, {
+        maxZoom: 19, maxNativeZoom: 18,
+      }),
+    ]);
+    const layers = { 'Street map': street, Satellite: satellite };
+    let saved = null;
+    try { saved = localStorage.getItem(BASE_KEY); } catch (e) { /* private mode */ }
+    (layers[saved] || street).addTo(map);
+    L.control.layers(layers, null, { position: 'topright', collapsed: false }).addTo(map);
+    map.on('baselayerchange', e => { try { localStorage.setItem(BASE_KEY, e.name); } catch (err) { /* ignore */ } });
+    return layers;
   }
+
+  // Colour of a drone whose flight has ended: bright, so it stands out on the
+  // street map and on satellite photos alike.
+  const ENDED_COLOR = '#ff2d95';
 
   document.addEventListener('DOMContentLoaded', () => {
     const out = document.getElementById('logout');
@@ -122,5 +146,5 @@
     }
   });
 
-  window.DT = { el, fmtIST, fmtTimeIST, fmtShortIST, batteryClass, batteryLabel, dash, fmtIndian, fmtM, fmtDuration, arrowIcon, pin, getJSON, tiles };
+  window.DT = { el, fmtIST, fmtTimeIST, fmtShortIST, batteryClass, batteryLabel, dash, fmtIndian, fmtM, fmtDuration, arrowIcon, pin, getJSON, addBaseLayers, ENDED_COLOR };
 })();

@@ -31,53 +31,48 @@
 
     <div id="chips" class="chips"></div>
 
-    <div id="rangeBar" class="range-bar">
-      <span id="rangeText"></span>
-      <button id="clearRange" class="btn small" type="button">Show whole flight</button>
-    </div>
-
     <section class="tiles" aria-label="Flight summary">
       <div class="tile"><div class="name">Distance flown</div><div class="value" id="tFlown">–</div><div class="sub" id="tFlownSub"></div></div>
       <div class="tile"><div class="name">Straight line start → end</div><div class="value" id="tStraight">–</div><div class="sub" id="tStraightSub"></div></div>
-      <div class="tile"><div class="name">Start–end box</div><div class="value" id="tBox">–</div><div class="sub" id="tBoxSub"></div></div>
+      <div class="tile"><div class="name">Session acres</div><div class="value" id="tSession">–</div><div class="sub" id="tSessionSub"></div></div>
       <div class="tile"><div class="name">Total acres</div><div class="value" id="tAcres">–</div><div class="sub" id="tAcresSub"></div></div>
     </section>
 
     <section class="card map-card">
       <div class="map-options">
+        <button id="measureBtn" class="btn small primary" type="button" aria-pressed="false">Measure distance &amp; area</button>
         <label><input type="checkbox" id="showArea"> Show flight area box</label>
-        <label><input type="checkbox" id="showStartEnd"> Show start–end box</label>
-        <span class="muted small">Click a point to measure from the start to it; use “Set as start” in its popup to move the start.</span>
+        <span id="mapHint" class="muted small">Click a point on the path to see its details.</span>
+      </div>
+      <div id="measureBar" class="measure-bar" aria-live="polite">
+        <div class="measure-head">
+          <span id="measureText"></span>
+          <span class="measure-actions">
+            <button id="measureUndo" class="btn small" type="button">Remove last</button>
+            <button id="measureClear" class="btn small" type="button">Clear</button>
+            <button id="measureDone" class="btn small" type="button">Done</button>
+          </span>
+        </div>
+        <div id="measureResults" class="measure-results"></div>
       </div>
       <div id="flightMap" aria-label="Flight path map"></div>
     </section>
 
-    <div class="grid2">
-      <section class="card">
-        <h2>GPS data <span class="muted small">(newest first)</span></h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Latitude</th><th>Longitude</th><th>Altitude</th><th>Time (IST)</th>
-                <th>Flight ID</th><th>Battery health</th><th>Battery status</th><th>Flight acres</th><th>Session acres</th>
-              </tr>
-            </thead>
-            <tbody id="rows"></tbody>
-          </table>
-        </div>
-      </section>
-      <section class="card">
-        <h2>Images</h2>
-        <div id="thumbs" class="thumbs"></div>
-      </section>
-    </div>
+    <section class="card">
+      <h2>GPS data <span class="muted small">(newest first)</span></h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Latitude</th><th>Longitude</th><th>Altitude</th><th>Time (IST)</th>
+              <th>Flight ID</th><th>Battery health</th><th>Battery status</th><th>Flight acres</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
   </main>
-
-  <dialog id="viewer" class="viewer">
-    <img id="viewerImg" alt="">
-    <div class="bar"><span id="viewerText"></span><span><a id="viewerOpen" class="btn small" target="_blank" rel="noopener">Open original</a> <button id="viewerClose" class="btn small" type="button">Close</button></span></div>
-  </dialog>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>

@@ -42,7 +42,7 @@ async function start({
   if (!uri) throw new Error('MONGODB_URI is not set. Put your MongoDB Atlas connection string in .env (locally) or in Render → Environment.');
 
   const defaultIntervalMs = Math.min(300000, Math.max(1000, Math.round(numberEnv('DEFAULT_INTERVAL_MS', 10000))));
-  const store = new Store({ uri, dbName, maxImages: Math.round(numberEnv('MAX_IMAGES', 2000)), defaultIntervalMs });
+  const store = new Store({ uri, dbName, defaultIntervalMs });
   try {
     await store.connect();
   } catch (err) {

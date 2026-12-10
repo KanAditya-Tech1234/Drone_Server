@@ -1,0 +1,185 @@
+/* Login page: farm fields from above, a drone flying a survey pattern that
+   draws its GPS track, and a frosted-glass login card on top. */
+
+.login-scene {
+  margin: 0; min-height: 100vh; min-height: 100svh; overflow: hidden;
+  display: grid; place-items: center; padding: 16px;
+  background: #04140d; color: #fff;
+}
+
+/* ---------- background scene ---------- */
+.scene { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+.fields { animation: drift 60s ease-in-out infinite alternate; transform-origin: 800px 450px; }
+@keyframes drift { from { transform: scale(1.04) translate(-10px, -6px); } to { transform: scale(1.1) translate(12px, 8px); } }
+
+.track-ghost { fill: none; stroke: #ffffff; stroke-opacity: .16; stroke-width: 2; stroke-dasharray: 6 10; }
+.track {
+  fill: none; stroke: #ffb347; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 1000; stroke-dashoffset: 1000;
+  animation: draw 26s linear infinite;
+}
+@keyframes draw {
+  0% { stroke-dashoffset: 1000; opacity: 1; }
+  97% { stroke-dashoffset: 30; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+.waypoints circle {
+  fill: #ff2d95; stroke: #fff; stroke-width: 2.5;
+  transform-box: fill-box; transform-origin: center;
+  animation: ping 2.6s ease-out infinite;
+}
+.waypoints circle:nth-child(2n) { animation-delay: .65s; }
+.waypoints circle:nth-child(3n) { animation-delay: 1.3s; }
+@keyframes ping {
+  0% { transform: scale(.8); opacity: .95; }
+  50% { transform: scale(1.25); opacity: 1; }
+  100% { transform: scale(.8); opacity: .95; }
+}
+
+.rotor-disc { fill: #ffffff; fill-opacity: .14; stroke: #ffffff; stroke-opacity: .35; stroke-width: 1.5; }
+.blade { animation: spin .18s linear infinite; transform-box: fill-box; transform-origin: center; }
+.blade.rev { animation-direction: reverse; }
+.blade rect { fill: #d7dee2; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.pulse circle {
+  fill: none; stroke: #ffb347; stroke-width: 3;
+  transform-box: fill-box; transform-origin: center;
+  animation: pulse 2s ease-out infinite;
+}
+@keyframes pulse { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(2.4); opacity: 0; } }
+.blink { animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { visibility: hidden; } }
+
+/* ---------- corner read-outs ---------- */
+.hud { position: fixed; left: 18px; right: 18px; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; pointer-events: none; }
+.hud-top { top: 16px; }
+.hud-bottom { bottom: 16px; justify-content: flex-end; }
+.hud-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; letter-spacing: .02em;
+  color: #e7fff1; background: rgba(4, 20, 13, .55); border: 1px solid rgba(255, 255, 255, .16);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  animation: rise .8s ease-out both;
+}
+.hud-chip:nth-child(2) { animation-delay: .15s; }
+.hud-chip:nth-child(3) { animation-delay: .3s; }
+.hud-chip.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.hud-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 0 0 rgba(61, 220, 132, .7); animation: gps 1.6s infinite; }
+@keyframes gps { 0% { box-shadow: 0 0 0 0 rgba(61, 220, 132, .7); } 100% { box-shadow: 0 0 0 9px rgba(61, 220, 132, 0); } }
+.dots b { font-weight: 800; animation: dot 1.4s infinite; opacity: .2; }
+.dots b:nth-child(2) { animation-delay: .2s; }
+.dots b:nth-child(3) { animation-delay: .4s; }
+@keyframes dot { 30% { opacity: 1; } 60%, 100% { opacity: .2; } }
+
+/* ---------- login card ---------- */
+.login-glass {
+  position: relative; z-index: 2; width: 100%; max-width: 380px; text-align: center;
+  padding: 34px 28px 26px; border-radius: 24px;
+  background: rgba(8, 32, 22, .5);
+  border: 1px solid rgba(255, 255, 255, .22);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .15);
+  backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);
+  animation: cardIn .9s cubic-bezier(.2, .8, .2, 1) both .1s;
+}
+@keyframes cardIn { from { opacity: .35; transform: translateY(26px) scale(.97); } to { opacity: 1; transform: none; } }
+
+.logo-ring {
+  position: relative; width: 118px; height: 118px; margin: 0 auto; border-radius: 50%;
+  display: grid; place-items: center; background: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+  animation: hover 4s ease-in-out infinite;
+}
+.logo-ring::before {
+  content: ""; position: absolute; inset: -9px; border-radius: 50%;
+  background: conic-gradient(from 0deg, #f08a12, #ff2d95, #138a4b, #3ddc84, #f08a12);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  animation: spin 6s linear infinite;
+}
+.logo-ring img { width: 104px; height: 104px; border-radius: 50%; display: block; }
+@keyframes hover { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+
+.login-glass h1 {
+  margin: 18px 0 6px; font-size: 32px; font-weight: 800; letter-spacing: -.01em;
+  background: linear-gradient(90deg, #ffffff, #ffd29a 45%, #ffffff 90%);
+  background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shine 5s linear infinite;
+}
+@keyframes shine { to { background-position: -200% center; } }
+.tagline { margin: 0 0 18px; color: #cfe9dc; font-size: 14.5px; line-height: 1.5; }
+
+.features { list-style: none; margin: 0 0 22px; padding: 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.features li {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; color: #e7fff1;
+  background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14);
+  animation: rise .7s ease-out both;
+}
+.features li:nth-child(1) { animation-delay: .5s; }
+.features li:nth-child(2) { animation-delay: .65s; }
+.features li:nth-child(3) { animation-delay: .8s; }
+@keyframes rise { from { opacity: .35; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.fi { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.fi-map { background: #3ddc84; border-radius: 50%; }
+.fi-route { background: #ffb347; }
+.fi-area { background: #ff2d95; transform: rotate(45deg); }
+
+/* The button: a propeller spins up on hover, and on click the drone "takes off". */
+.launch-btn {
+  position: relative; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 14px 18px; border: 0; border-radius: 14px; cursor: pointer;
+  font: inherit; font-size: 16.5px; font-weight: 800; letter-spacing: .02em; color: #fff;
+  background: linear-gradient(135deg, #17a35a, #0d6b39);
+  box-shadow: 0 10px 26px rgba(19, 138, 75, .45), inset 0 1px 0 rgba(255, 255, 255, .25);
+  overflow: hidden; transition: transform .15s ease, box-shadow .2s ease;
+  animation: rise .7s ease-out both .9s;
+}
+.launch-btn::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .35), transparent);
+  transform: skewX(-20deg); animation: sweep 3.2s ease-in-out infinite 1.6s;
+}
+@keyframes sweep { 0% { left: -60%; } 45%, 100% { left: 130%; } }
+.launch-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(19, 138, 75, .55), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.launch-btn:active { transform: translateY(0); }
+.launch-btn:focus-visible { outline: 3px solid #ffb347; outline-offset: 3px; }
+.launch-btn:disabled { cursor: default; }
+
+.prop {
+  position: relative; width: 22px; height: 22px; flex: none;
+  border-radius: 50%; background: rgba(255, 255, 255, .2);
+}
+.prop::before, .prop::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 4px; margin: -2px 0 0 -10px;
+  border-radius: 2px; background: #fff;
+}
+.prop::after { transform: rotate(90deg); }
+.prop { animation: spin 2.4s linear infinite; }
+.launch-btn:hover .prop { animation-duration: .35s; }
+.login-scene.launching .prop { animation-duration: .12s; }
+
+.login-glass .error { color: #ffb4c8; margin-top: 12px; min-height: 1.2em; font-size: 14px; }
+
+/* Take-off when the button is pressed. */
+.login-scene.launching .login-glass { animation: takeoff .75s cubic-bezier(.5, 0, .75, 0) forwards; }
+@keyframes takeoff {
+  0% { transform: none; opacity: 1; }
+  25% { transform: translateY(6px) scale(.99); opacity: 1; }
+  100% { transform: translateY(-110vh) scale(.92); opacity: .2; }
+}
+
+@media (max-width: 520px) {
+  .login-glass { padding: 28px 20px 22px; border-radius: 20px; }
+  .login-glass h1 { font-size: 28px; }
+  .hud-chip { font-size: 11px; padding: 5px 9px; }
+  .hud-top .hud-chip:nth-child(3), .hud-bottom .hud-chip:nth-child(2) { display: none; }
+}
+
+/* People who ask for less motion get a still picture with the whole track drawn. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .track { stroke-dashoffset: 0; }
+  .drone-fly { display: none; }
+}

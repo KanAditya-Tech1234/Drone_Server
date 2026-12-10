@@ -14,13 +14,13 @@ const FULL = {
 
 async function counts() {
   const d = await srv.get('/api/data');
-  return { points: d.body.pointCount, photos: d.body.photoCount };
+  return { points: d.body.pointCount };
 }
 
 test('JSON position with all six new fields', async () => {
   const r = await srv.post('/api/data', { json: FULL });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { status: 'ok', intervalMs: 10000, photoId: null });
+  assert.deepEqual(r.body, { status: 'ok', intervalMs: 10000 });
 
   const d = await srv.get('/api/data/DRONE-01');
   assert.equal(d.status, 200);
@@ -76,7 +76,7 @@ test('whole-number and decimal rules with exact messages, nothing stored', async
   r = await srv.post('/api/data', { json: { TrackerId: 'X', Latitude: 91, Longitude: 10 } });
   assert.equal(r.status, 400);
 
-  // A refused image upload stores no image either.
+  // A refused form-data upload (with a file attached) stores nothing either.
   const form = new FormData();
   form.append('TrackerId', 'REFUSED');
   form.append('Latitude', '23.1');
@@ -91,15 +91,14 @@ test('whole-number and decimal rules with exact messages, nothing stored', async
   assert.equal((await srv.get('/api/data/REFUSED')).status, 404);
 });
 
-test('body errors: empty, bad JSON, base64 image in JSON, not an image', async () => {
+test('body errors: empty, bad JSON, not JSON', async () => {
   let r = await srv.post('/api/data', { body: '' });
-  assert.equal(r.body.message, 'empty body — send JSON, form-data or an image file');
+  assert.equal(r.status, 400);
+  assert.equal(r.body.message, 'empty body — send the position as JSON or form-data');
   r = await srv.post('/api/data', { body: '{"TrackerId": ', headers: { 'Content-Type': 'application/json' } });
   assert.equal(r.body.message, 'invalid JSON');
-  r = await srv.post('/api/data', { json: { ...FULL, Image: 'aGVsbG8=' } });
-  assert.equal(r.body.message, 'images are not accepted inside JSON — send the image file as form-data or as the raw request body');
-  r = await srv.post('/api/data?trackerId=X&lat=1&lon=1', { body: 'hello this is not an image', headers: { 'Content-Type': 'text/plain' } });
-  assert.equal(r.body.message, 'body is not an image — send JSON, form-data, or an image file with Content-Type image/...');
+  r = await srv.post('/api/data', { body: 'hello', headers: { 'Content-Type': 'text/plain' } });
+  assert.equal(r.body.message, 'send the position as JSON or form-data (images are not stored)');
 });
 
 test('JSON with a wrong Content-Type is still read as JSON', async () => {
@@ -107,85 +106,41 @@ test('JSON with a wrong Content-Type is still read as JSON', async () => {
   assert.equal(r.status, 200);
 });
 
-test('form-data with image and all six fields: point + image linked', async () => {
+test('form-data: all six fields stored, an attached image is ignored', async () => {
   const form = new FormData();
   for (const [k, v] of Object.entries({ ...FULL, TrackerId: 'FORM-01' })) form.append(k, String(v));
-  form.append('image', new Blob([IMAGES.png], { type: 'image/png' }), 'shot.png');
+  form.append('image', new Blob([IMAGES.jpeg], { type: 'image/jpeg' }), 'shot.jpg');
   const r = await srv.post('/api/data', { body: form });
   assert.equal(r.status, 200);
-  assert.match(r.body.photoId, /^[0-9a-f]{24}$/);
+  assert.deepEqual(r.body, { status: 'ok', intervalMs: 10000 });
 
   const d = (await srv.get('/api/data/form-01')).body;
-  assert.equal(d.latest.photoId, r.body.photoId);
-  assert.equal(d.latest.photoUrl, `/api/data/FORM-01?photo=${r.body.photoId}`);
+  assert.equal(d.pointCount, 1);
   assert.equal(d.latest.totalAcres, 152.75);
-  assert.equal(d.photos.length, 1);
-  const ph = d.photos[0];
-  assert.equal(ph.mime, 'image/png');
-  assert.equal(ph.originalName, 'shot.png');
-  assert.equal(ph.size, IMAGES.png.length);
-  assert.equal(ph.flightId, 12);
-  assert.equal(ph.sessionAcres, 7.25);
-  assert.equal(ph.altitude, '15m');
-  assert.ok(ph.seq < d.latest.seq);
-
-  const img = await srv.get(ph.url);
-  assert.equal(img.status, 200);
-  assert.equal(img.headers.get('content-type'), 'image/png');
-  assert.equal(img.headers.get('x-content-type-options'), 'nosniff');
-  assert.match(img.headers.get('cache-control'), /max-age=86400/);
-  assert.ok(Buffer.compare(img.body, IMAGES.png) === 0);
+  assert.equal(d.latest.sessionAcres, 7.25);
+  assert.equal(d.latest.photoId, undefined);
+  assert.equal(d.photos, undefined);
+  assert.equal(d.photoCount, undefined);
 });
 
-test('raw image body with details in the URL; ?photo=latest; image without GPS fix', async () => {
+test('older camera upload: position from the URL is stored, the image body is ignored', async () => {
   const q = 'trackerId=CAM-01&lat=23.0583&lon=72.5214&alt=20&ts=2026-10-27%2010:00:20&filename=photo.jpg&FlightId=12&BatteryHealth=94&BatteryStatus=GOOD&FlightAcres=2.5&SessionAcres=7.25&TotalAcres=152.75';
   let r = await srv.post(`/api/data?${q}`, { body: IMAGES.jpeg, headers: { 'Content-Type': 'image/jpeg' } });
   assert.equal(r.status, 200);
-  const first = r.body.photoId;
-
-  // No fix: stored as an image only.
-  r = await srv.post('/api/data?trackerId=CAM-01&lat=0&lon=0', { body: IMAGES.gif, headers: { 'Content-Type': 'application/octet-stream' } });
-  assert.equal(r.status, 200);
-  const second = r.body.photoId;
-
+  assert.deepEqual(r.body, { status: 'ok', intervalMs: 10000 });
   const d = (await srv.get('/api/data/CAM-01')).body;
   assert.equal(d.pointCount, 1);
-  assert.equal(d.photoCount, 2);
-  assert.equal(d.latest.photoId, first);
   assert.equal(d.latest.batteryHealth, 94);
-  assert.equal(d.photos[1].lat, null);
-  assert.equal(d.latestPhoto.id, second);
+  assert.equal(d.latest.altitude, '20m');
 
-  const latest = await srv.get('/api/data/cam-01?photo=latest');
-  assert.equal(latest.headers.get('content-type'), 'image/gif');
-  assert.equal(latest.headers.get('cache-control'), 'no-store');
-
-  assert.equal((await srv.get('/api/data/CAM-01?photo=000000000000000000000000')).status, 404);
-  assert.equal((await srv.get('/api/data/DRONE-01?photo=' + first)).status, 404);   // another drone's image
-});
-
-test('any image type accepted, SVG refused', async () => {
-  for (const type of ['jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'heic', 'avif']) {
-    const r = await srv.post('/api/data?trackerId=TYPES&lat=23.3&lon=72.3', { body: IMAGES[type], headers: { 'Content-Type': 'application/octet-stream' } });
-    assert.equal(r.status, 200, type);
-  }
-  // Camera RAW: no signature, trusted from the extension.
-  let r = await srv.post('/api/data?trackerId=TYPES&lat=23.3&lon=72.3&filename=shot.dng', { body: Buffer.alloc(100, 9), headers: { 'Content-Type': 'application/octet-stream' } });
-  assert.equal(r.status, 200);
-  const photos = (await srv.get('/api/data/TYPES')).body.photos;
-  assert.deepEqual(photos.map(p => p.mime), ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp', 'image/tiff', 'image/heic', 'image/avif', 'image/x-adobe-dng']);
-
+  // No position anywhere: refused, nothing stored.
   const before = await counts();
-  r = await srv.post('/api/data?trackerId=SVG&lat=23.3&lon=72.3&filename=x.svg', { body: IMAGES.svg, headers: { 'Content-Type': 'image/svg+xml' } });
+  r = await srv.post('/api/data?trackerId=CAM-01', { body: IMAGES.jpeg, headers: { 'Content-Type': 'image/jpeg' } });
   assert.equal(r.status, 400);
-  const form = new FormData();
-  form.append('TrackerId', 'SVG');
-  form.append('image', new Blob([IMAGES.svg], { type: 'image/svg+xml' }), 'x.svg');
-  r = await srv.post('/api/data', { body: form });
+  assert.equal(r.body.message, 'send the position as JSON or form-data (images are not stored)');
+  r = await srv.post('/api/data?trackerId=CAM-01&lat=0&lon=0', { body: IMAGES.jpeg, headers: { 'Content-Type': 'image/jpeg' } });
   assert.equal(r.status, 400);
-  // A file claiming to be JPEG whose bytes are not JPEG is refused too.
-  r = await srv.post('/api/data?trackerId=SVG&lat=23.3&lon=72.3&filename=x.jpg', { body: Buffer.alloc(100, 1), headers: { 'Content-Type': 'image/jpeg' } });
-  assert.equal(r.status, 400);
+  assert.equal(r.body.message, 'invalid or missing coordinates (Latitude/Longitude)');
   assert.deepEqual(await counts(), before);
 });
 
@@ -262,23 +217,6 @@ test('reset works when ALLOW_RESET=true', async () => {
     assert.equal(r.status, 200);
     assert.equal(r.body.message, 'cleared');
     assert.equal((await other.get('/api/data')).body.pointCount, 0);
-  } finally {
-    await other.close(); await other.drop();
-  }
-});
-
-test('MAX_IMAGES keeps only the newest images', async () => {
-  const other = await startServer({ env: { MAX_IMAGES: '2' } });
-  try {
-    const ids = [];
-    for (let i = 0; i < 3; i++) {
-      const r = await other.post('/api/data?trackerId=MAX&lat=23.1&lon=72.1', { body: IMAGES.jpeg, headers: { 'Content-Type': 'image/jpeg' } });
-      ids.push(r.body.photoId);
-    }
-    const d = (await other.get('/api/data/MAX')).body;
-    assert.deepEqual(d.photos.map(p => p.id), ids.slice(1));
-    assert.equal(d.points[0].photoId, undefined);      // its image was deleted
-    assert.equal(d.points[1].photoId, ids[1]);
   } finally {
     await other.close(); await other.drop();
   }

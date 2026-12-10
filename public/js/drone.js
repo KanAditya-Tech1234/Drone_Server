@@ -1,26 +1,28 @@
-// Drone dashboard: one drone's flights, path, distance tiles, GPS table and images.
+// Drone dashboard: one drone's flights, path, distance tiles, measuring tool and GPS table.
 (function () {
-  const { el, fmtIST, fmtTimeIST, fmtShortIST, batteryLabel, dash, fmtIndian, fmtM, fmtDuration, arrowIcon, pin, getJSON, tiles } = window.DT;
+  const { el, fmtIST, fmtTimeIST, fmtShortIST, batteryLabel, dash, fmtIndian, fmtM, fmtDuration, arrowIcon, pin, getJSON, addBaseLayers } = window.DT;
   const Geo = window.DTGeo;
   const POLL_MS = 5000;
+  const MIN_PICK = 3;
+  const MAX_PICK = 8;
   const $ = id => document.getElementById(id);
 
   const state = {
     trackerId: new URLSearchParams(location.search).get('tracker') || '',
-    data: null,             // last full reply (sessions, photos, ...)
+    data: null,             // last full reply (sessions, ...)
     points: [],             // every point of this drone, oldest first
     flight: '',             // '' = latest flight, else session id
-    rangeStart: null,       // seq, or null = flight start
-    rangeEnd: null,         // seq, or null = no range
     shownKey: '',           // which flight the map was last fitted to
+    measuring: false,       // measuring tool switched on
+    picked: [],             // seqs of the points picked for measuring, in click order
+    note: '',               // short message in the measuring bar (e.g. "at most 8")
   };
 
   const map = L.map('flightMap').setView([22.5, 78.9], 5);
-  const t = tiles();
-  L.tileLayer(t.url, t.options).addTo(map);
+  addBaseLayers(map);
   const pathLayer = L.layerGroup().addTo(map);
-  const rangeLayer = L.layerGroup().addTo(map);
   const boxLayer = L.layerGroup().addTo(map);
+  const measureLayer = L.layerGroup().addTo(map);
   const pointMarkers = new Map();         // seq -> circle marker
 
   // ------------------------------------------------------------ data helpers
@@ -33,18 +35,20 @@
     if (!s) return [];
     return state.points.filter(p => p.seq >= s.firstSeq && p.seq <= s.lastSeq);
   }
-  function rangeActive() { return state.rangeEnd !== null; }
-  function rangeSeqs(fp) {
-    if (!rangeActive() || !fp.length) return null;
-    let a = state.rangeStart === null ? fp[0].seq : state.rangeStart;
-    let b = state.rangeEnd;
-    if (a > b) [a, b] = [b, a];
-    return [a, b];
+  function lastGood(fp) {
+    for (let i = fp.length - 1; i >= 0; i--) if (!fp[i].gpsJump) return fp[i];
+    return fp[fp.length - 1];
+  }
+  // Newest point of the flight that carries `field`.
+  function newestWith(fp, field) {
+    for (let i = fp.length - 1; i >= 0; i--) {
+      if (fp[i][field] !== null && fp[i][field] !== undefined) return fp[i];
+    }
+    return null;
   }
 
-  // ------------------------------------------------------------ drawing
-  function pointPopup(p, fp) {
-    const s = currentSession();
+  // ------------------------------------------------------------ point details
+  function pointPopup(p) {
     return el('div', { class: 'popup' },
       el('div', { class: 'title' }, fmtIST(p.recordedAt || p.receivedAt)),
       p.timeSource === 'server' ? el('div', { class: 'row small muted' }, '(time when received)') : null,
@@ -53,128 +57,192 @@
       el('div', { class: 'row small' }, 'From start: ', fmtM(p.distanceFromStartM)),
       el('div', { class: 'row small' }, 'Flight ID: ', dash(p.flightId)),
       el('div', { class: 'row small' }, 'Battery: ', dash(p.batteryHealth), ' ', batteryLabel(p.batteryStatus)),
-      p.gpsJump ? el('div', { class: 'row small' }, el('span', { class: 'label' }, 'Bad GPS fix (not counted)')) : null,
-      p.photoUrl ? el('a', { href: p.photoUrl, target: '_blank', rel: 'noopener' }, el('img', { src: p.photoUrl, alt: 'Image sent with this point', loading: 'lazy' })) : null,
-      p.gpsJump ? null : el('div', { class: 'actions' },
-        el('button', { class: 'btn small', type: 'button', onclick: () => setStart(p, fp, s) }, 'Set as start')));
+      el('div', { class: 'row small' }, 'Session acres: ', p.sessionAcres === null || p.sessionAcres === undefined ? '–' : fmtIndian(p.sessionAcres)),
+      p.gpsJump ? el('div', { class: 'row small' }, el('span', { class: 'label' }, 'Bad GPS fix (not counted)')) : null);
+  }
+  function openPointPopup(p) {
+    L.popup({ maxWidth: 240, offset: [0, -2] }).setLatLng([p.lat, p.lon]).setContent(pointPopup(p)).openOn(map);
   }
 
-  function setStart(p, fp) {
-    state.rangeStart = p.seq;
-    if (state.rangeEnd === null || state.rangeEnd === p.seq) state.rangeEnd = lastGood(fp).seq;
-    map.closePopup();
-    drawRange();
-  }
-  function lastGood(fp) {
-    for (let i = fp.length - 1; i >= 0; i--) if (!fp[i].gpsJump) return fp[i];
-    return fp[fp.length - 1];
-  }
-
+  // ------------------------------------------------------------ path
   function drawPath(fit) {
     pathLayer.clearLayers();
     pointMarkers.clear();
     const s = currentSession();
     const fp = flightPoints(s);
-    if (!fp.length) { drawRange(); return; }
+    if (!fp.length) { drawSummary(); drawMeasure(); return; }
     const good = fp.filter(p => !p.gpsJump);
-    L.polyline(good.map(p => [p.lat, p.lon]), { color: '#138a4b', weight: 4, opacity: .85 }).addTo(pathLayer);
+    L.polyline(good.map(p => [p.lat, p.lon]), { color: '#138a4b', weight: 4, opacity: .85, interactive: false }).addTo(pathLayer);
 
+    const first = fp[0];
+    const last = lastGood(fp);
+    L.marker([first.lat, first.lon], { icon: pin('#138a4b'), title: 'Start', interactive: false }).addTo(pathLayer);
+    if (s.status === 'live') {
+      L.marker([last.lat, last.lon], { icon: arrowIcon(s.headingDeg), title: 'Now', interactive: false }).addTo(pathLayer);
+    } else {
+      L.marker([last.lat, last.lon], { icon: pin('#c9372c'), title: 'End', interactive: false }).addTo(pathLayer);
+    }
+
+    // The points go on top of the pins so every one of them can be clicked.
     for (const p of fp) {
       const m = L.circleMarker([p.lat, p.lon], p.gpsJump
         ? { radius: 5, color: '#fff', weight: 1, fillColor: '#9aa1a9', fillOpacity: 1 }
-        : { radius: 4, color: '#0d6b39', weight: 1, fillColor: '#ffffff', fillOpacity: 1 });
-      m.bindPopup(() => pointPopup(p, fp), { maxWidth: 240 });
-      m.on('click', () => {
-        if (p.gpsJump) return;
-        state.rangeEnd = p.seq;           // measure (start or chosen start) -> this point
-        drawRange();
+        : { radius: 6, color: '#0d6b39', weight: 2, fillColor: '#ffffff', fillOpacity: 1 });
+      m.on('click', e => {
+        L.DomEvent.stopPropagation(e);
+        if (state.measuring) togglePick(p);
+        else openPointPopup(p);
       });
       m.addTo(pathLayer);
       pointMarkers.set(p.seq, m);
     }
-
-    const first = fp[0];
-    const last = lastGood(fp);
-    L.marker([first.lat, first.lon], { icon: pin('#138a4b'), title: 'Start' }).bindTooltip('Start').addTo(pathLayer);
-    if (s.status === 'live') {
-      L.marker([last.lat, last.lon], { icon: arrowIcon(s.headingDeg), title: 'Now' }).bindTooltip('Current position').addTo(pathLayer);
-    } else {
-      L.marker([last.lat, last.lon], { icon: pin('#c9372c'), title: 'End' }).bindTooltip('End').addTo(pathLayer);
-    }
     if (fit) map.fitBounds(good.map(p => [p.lat, p.lon]), { padding: [30, 30], maxZoom: 18 });
-    drawRange();
+    drawSummary();
+    drawMeasure();
   }
 
-  // Range highlight, tiles and boxes (no full redraw, so open popups stay open).
-  function drawRange() {
-    rangeLayer.clearLayers();
+  // ------------------------------------------------------------ tiles and area box
+  function drawSummary() {
     const s = currentSession();
     const fp = flightPoints(s);
-    const seqs = rangeSeqs(fp);
-    let summary = s ? s.distance : null;
-    let endPoint = fp.length ? fp[fp.length - 1] : null;
-
-    if (seqs) {
-      const sum = Geo.summaryBetween(fp, seqs[0], seqs[1]);
-      if (sum) {
-        summary = sum;
-        endPoint = fp.find(p => p.seq === seqs[1]);
-        const part = fp.filter(p => p.seq >= seqs[0] && p.seq <= seqs[1] && !p.gpsJump);
-        L.polyline(part.map(p => [p.lat, p.lon]), { color: '#f08a12', weight: 7, opacity: .9 }).addTo(rangeLayer);
-        const a = fp.find(p => p.seq === seqs[0]);
-        L.circleMarker([a.lat, a.lon], { radius: 7, color: '#f08a12', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(rangeLayer);
-        L.circleMarker([endPoint.lat, endPoint.lon], { radius: 7, color: '#f08a12', weight: 3, fillColor: '#f08a12', fillOpacity: 1, interactive: false }).addTo(rangeLayer);
-        $('rangeText').textContent = `Showing point ${sum.fromNumber} → point ${sum.toNumber} of this flight` +
-          (state.rangeStart === null ? ' (flight start → chosen point)' : '');
-        $('rangeBar').classList.add('show');
-      } else {
-        state.rangeStart = null; state.rangeEnd = null;
-        $('rangeBar').classList.remove('show');
-      }
-    } else {
-      $('rangeBar').classList.remove('show');
-    }
-    drawTiles(summary, fp, endPoint);
-    drawBoxes(summary, fp, seqs);
-  }
-
-  function drawTiles(sum, fp, endPoint) {
+    const sum = s && fp.length ? s.distance : null;
     $('tFlown').textContent = sum ? fmtM(sum.flownM) : '–';
     $('tFlownSub').textContent = sum
       ? `${fmtDuration(sum.durationSec)} · avg ${sum.avgSpeedKmh === null || sum.avgSpeedKmh === undefined ? '–' : sum.avgSpeedKmh + ' km/h'}`
       : 'No positions in this flight';
     $('tStraight').textContent = sum ? fmtM(sum.straightLineM) : '–';
     $('tStraightSub').textContent = sum ? 'As the crow flies' : '';
-    $('tBox').textContent = sum ? `${fmtM(sum.startEndBox.eastWestM)} × ${fmtM(sum.startEndBox.northSouthM)}` : '–';
-    $('tBoxSub').textContent = sum ? `East–west × north–south · along the sides ${fmtM(sum.startEndBox.alongSidesM)}` : '';
 
-    // Total acres: newest point (up to the range end) that has one.
-    let src = null;
-    if (endPoint) {
-      for (let i = fp.length - 1; i >= 0; i--) {
-        if (fp[i].seq <= endPoint.seq && fp[i].totalAcres !== null && fp[i].totalAcres !== undefined) { src = fp[i]; break; }
-      }
-    }
-    $('tAcres').textContent = src ? fmtIndian(src.totalAcres) : '–';
-    $('tAcresSub').textContent = src ? `Sent by the drone · ${fmtTimeIST(src.recordedAt || src.receivedAt)}` : 'Not sent by this drone yet';
-  }
+    const sess = newestWith(fp, 'sessionAcres');
+    $('tSession').textContent = sess ? fmtIndian(sess.sessionAcres) : '–';
+    $('tSessionSub').textContent = sess ? `Sent by the drone · ${fmtTimeIST(sess.recordedAt || sess.receivedAt)}` : 'Not sent by this drone yet';
 
-  function drawBoxes(sum, fp, seqs) {
+    const total = newestWith(fp, 'totalAcres');
+    $('tAcres').textContent = total ? fmtIndian(total.totalAcres) : '–';
+    $('tAcresSub').textContent = total ? `Sent by the drone · ${fmtTimeIST(total.recordedAt || total.receivedAt)}` : 'Not sent by this drone yet';
+
     boxLayer.clearLayers();
-    if (!sum || !fp.length) return;
-    if ($('showArea').checked) {
+    if (sum && $('showArea').checked) {
       const b = sum.areaBox;
       L.rectangle([[b.south, b.west], [b.north, b.east]], { color: '#138a4b', weight: 2, dashArray: '6 6', fill: false, interactive: false }).addTo(boxLayer);
     }
-    if ($('showStartEnd').checked) {
-      const a = seqs ? fp.find(p => p.seq === seqs[0]) : fp[0];
-      const b = seqs ? fp.find(p => p.seq === seqs[1]) : lastGood(fp);
-      if (a && b) {
-        L.rectangle([[a.lat, a.lon], [b.lat, b.lon]], { color: '#f08a12', weight: 2, dashArray: '6 6', fill: false, interactive: false }).addTo(boxLayer);
-      }
-    }
   }
 
+  // ------------------------------------------------------------ measuring (3 to 8 points)
+  function usablePoints() {
+    return flightPoints(currentSession()).filter(p => !p.gpsJump);
+  }
+  function pickedPoints() {
+    const bySeq = new Map(usablePoints().map(p => [p.seq, p]));
+    return state.picked.map(seq => bySeq.get(seq)).filter(Boolean);
+  }
+
+  function togglePick(p) {
+    if (p.gpsJump) { state.note = 'That point is a bad GPS fix and cannot be used.'; drawMeasure(); return; }
+    const i = state.picked.indexOf(p.seq);
+    if (i >= 0) {
+      state.picked.splice(i, 1);
+      state.note = '';
+    } else if (state.picked.length >= MAX_PICK) {
+      state.note = `At most ${MAX_PICK} points. Click a numbered point to remove it first.`;
+    } else {
+      state.picked.push(p.seq);
+      state.note = '';
+    }
+    drawMeasure();
+    drawTableMarks();
+  }
+
+  function setMeasuring(on) {
+    state.measuring = on;
+    state.note = '';
+    if (!on) state.picked = [];
+    map.closePopup();
+    $('measureBtn').setAttribute('aria-pressed', String(on));
+    $('measureBtn').textContent = on ? 'Measuring…' : 'Measure distance & area';
+    $('measureBar').classList.toggle('show', on);
+    map.getContainer().classList.toggle('measuring', on);
+    $('mapHint').textContent = on
+      ? `Click ${MIN_PICK} to ${MAX_PICK} points on the path, in any order.`
+      : 'Click a point on the path to see its details.';
+    drawMeasure();
+    drawTableMarks();
+  }
+
+  const numberIcon = n => L.divIcon({
+    className: 'pick-icon', iconSize: [24, 24], iconAnchor: [12, 12],
+    html: `<span>${Number(n)}</span>`,
+  });
+
+  function resultTile(name, value, sub) {
+    return el('div', { class: 'mres' }, el('div', { class: 'name' }, name), el('div', { class: 'value' }, value), sub ? el('div', { class: 'sub' }, sub) : null);
+  }
+
+  function drawMeasure() {
+    measureLayer.clearLayers();
+    if (!state.measuring) return;
+
+    const usable = usablePoints();
+    // Drop picks that are no longer in this flight (another flight was chosen).
+    const pts = pickedPoints();
+    state.picked = pts.map(p => p.seq);
+    const n = pts.length;
+    const maxHere = Math.min(MAX_PICK, usable.length);
+
+    let text;
+    if (usable.length < MIN_PICK) {
+      text = `This flight has only ${usable.length} usable point${usable.length === 1 ? '' : 's'}. At least ${MIN_PICK} are needed to measure.`;
+    } else if (n < MIN_PICK) {
+      text = `${n} of ${MIN_PICK}–${maxHere} points picked. Pick ${MIN_PICK - n} more to see the distance and area.`;
+    } else {
+      text = `${n} points picked (up to ${maxHere}).`;
+    }
+    $('measureText').textContent = state.note ? `${text} ${state.note}` : text;
+    $('measureUndo').disabled = n === 0;
+    $('measureClear').disabled = n === 0;
+
+    // The shape joins the points around their middle, so the click order does
+    // not matter: the same points always give the same shape and numbers.
+    const shape = Geo.orderAround(pts);
+    const latlngs = shape.map(p => [p.lat, p.lon]);
+    if (n >= MIN_PICK) {
+      L.polygon(latlngs, { color: '#f08a12', weight: 3, fillColor: '#f08a12', fillOpacity: .2, interactive: false }).addTo(measureLayer);
+    } else if (n === 2) {
+      L.polyline(latlngs, { color: '#f08a12', weight: 3, dashArray: '6 6', interactive: false }).addTo(measureLayer);
+    }
+    shape.forEach((p, i) => {
+      const m = L.marker([p.lat, p.lon], { icon: numberIcon(i + 1), title: `Point ${i + 1} (click to remove)`, zIndexOffset: 1000 });
+      m.on('click', e => { L.DomEvent.stopPropagation(e); togglePick(p); });
+      m.addTo(measureLayer);
+    });
+
+    // The three result boxes are always shown while measuring (with "–" until
+    // 3 points are picked), so the map does not jump down between clicks.
+    if (n < MIN_PICK) {
+      const waiting = `Pick at least ${MIN_PICK} points`;
+      $('measureResults').replaceChildren(
+        resultTile('Area', '–', waiting),
+        resultTile('Around the area', '–', waiting),
+        resultTile('Flown between these points', '–', waiting));
+      return;
+    }
+    const areaM2 = Geo.polygonAreaM2(shape);
+    const acres = areaM2 / Geo.M2_PER_ACRE;
+    const around = Geo.pathLengthM(shape, true);
+    // What the drone really flew from the earliest to the latest picked point (by time).
+    const byTime = pts.slice().sort((a, b) => a.seq - b.seq);
+    const first = byTime[0];
+    const last = byTime[byTime.length - 1];
+    const flown = last.distanceFromStartM - first.distanceFromStartM;
+    $('measureResults').replaceChildren(
+      resultTile('Area', `${fmtIndian(Math.round(acres * 100) / 100)} acres`,
+        `${fmtIndian(Math.round(areaM2 / 100) / 100)} hectares · ${fmtIndian(Math.round(areaM2))} m²`),
+      resultTile('Around the area', fmtM(around), `Edge of the shape, ${n} sides`),
+      resultTile('Flown between these points', fmtM(flown),
+        `${fmtTimeIST(first.recordedAt || first.receivedAt)} → ${fmtTimeIST(last.recordedAt || last.receivedAt)}`));
+  }
+
+  // ------------------------------------------------------------ chips and table
   function drawChips() {
     const d = state.data;
     const s = currentSession();
@@ -183,20 +251,20 @@
     $('chips').replaceChildren(
       chip('Flights', (d.sessions || []).length),
       chip('Positions in this flight', fp.length),
-      chip('Images', d.photoCount),
       chip('Sends every', `${Math.round(d.intervalMs / 100) / 10} s`),
       s ? chip('Started', fmtIST(s.startedAt)) : null,
       s ? chip('Last seen', fmtIST(s.lastSeenAt)) : null,
-      s ? el('span', { class: `label ${s.status === 'live' ? 'live' : ''}` }, s.status === 'live' ? 'Live' : 'Ended') : null);
+      s ? el('span', { class: `label ${s.status === 'live' ? 'live' : 'ended'}` }, s.status === 'live' ? 'Live' : 'Ended') : null);
   }
 
   function drawTable() {
     const fp = flightPoints(currentSession());
     const rows = fp.slice().reverse().map(p => el('tr', {
-      style: 'cursor:pointer',
+      class: 'clickable', 'data-seq': p.seq,
       onclick: () => {
-        const m = pointMarkers.get(p.seq);
-        if (m) { map.setView(m.getLatLng(), Math.max(map.getZoom(), 17)); m.openPopup(); }
+        if (state.measuring) { togglePick(p); return; }
+        map.setView([p.lat, p.lon], Math.max(map.getZoom(), 17));
+        openPointPopup(p);
       },
     },
     el('td', {}, p.lat.toFixed(6)),
@@ -206,29 +274,17 @@
     el('td', {}, dash(p.flightId)),
     el('td', {}, dash(p.batteryHealth)),
     el('td', {}, batteryLabel(p.batteryStatus)),
-    el('td', {}, p.flightAcres === null || p.flightAcres === undefined ? '–' : fmtIndian(p.flightAcres)),
-    el('td', {}, p.sessionAcres === null || p.sessionAcres === undefined ? '–' : fmtIndian(p.sessionAcres))));
-    $('rows').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: 9, class: 'empty' }, 'No positions in this flight.'))]));
+    el('td', {}, p.flightAcres === null || p.flightAcres === undefined ? '–' : fmtIndian(p.flightAcres))));
+    $('rows').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: 8, class: 'empty' }, 'No positions in this flight.'))]));
+    drawTableMarks();
   }
-
-  function drawThumbs() {
-    const photos = (state.data.photos || []).slice().reverse();
-    $('thumbs').replaceChildren(...(photos.length ? photos.map(p => el('button', {
-      class: 'thumb', type: 'button', title: p.originalName || 'Image',
-      onclick: () => openViewer(p),
-    }, el('img', { src: p.url, alt: `Image from ${p.trackerId}`, loading: 'lazy' }), el('span', {}, fmtIST(p.recordedAt || p.receivedAt))))
-      : [el('p', { class: 'empty' }, 'No images from this drone yet.')]));
+  // Picked points are highlighted in the table too.
+  function drawTableMarks() {
+    const picked = new Set(state.measuring ? state.picked : []);
+    for (const tr of $('rows').children) {
+      tr.classList.toggle('picked', picked.has(Number(tr.getAttribute('data-seq'))));
+    }
   }
-
-  function openViewer(p) {
-    $('viewerImg').src = p.url;
-    $('viewerImg').alt = p.originalName || 'Drone image';
-    $('viewerOpen').href = p.url;
-    $('viewerText').textContent = `${fmtIST(p.recordedAt || p.receivedAt)}${p.lat !== null ? ` · ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}` : ' · no GPS fix'}`;
-    $('viewer').showModal();
-  }
-  $('viewerClose').addEventListener('click', () => $('viewer').close());
-  $('viewer').addEventListener('click', e => { if (e.target === $('viewer')) $('viewer').close(); });
 
   function drawFlightSelect() {
     const sessions = (state.data.sessions || []).slice().reverse();
@@ -247,13 +303,12 @@
     drawChips();
     drawPath(fit);
     drawTable();
-    drawThumbs();
   }
 
   // ------------------------------------------------------------ loading
   function signature(d) {
     const s = d.session;
-    return [d.pointCount, d.photoCount, d.intervalMs, s && s.status, s && s.lastSeq, (d.sessions || []).length].join('|');
+    return [d.pointCount, d.intervalMs, s && s.status, s && s.lastSeq, (d.sessions || []).length].join('|');
   }
 
   async function loadTrackers() {
@@ -301,7 +356,7 @@
       const key = `${state.trackerId}|${s ? s.id : ''}`;
       const fit = key !== state.shownKey;
       state.shownKey = key;
-      if (fit) { state.rangeStart = null; state.rangeEnd = null; }
+      if (fit) state.picked = [];
       drawAll(fit);
     } catch (err) {
       if (err.status !== 404) $('message').textContent = `Could not refresh (${err.message}). Retrying…`;
@@ -313,20 +368,22 @@
   // ------------------------------------------------------------ controls
   $('tracker').addEventListener('change', e => {
     state.trackerId = e.target.value;
-    state.flight = ''; state.rangeStart = null; state.rangeEnd = null; state.shownKey = '';
+    state.flight = ''; state.picked = []; state.shownKey = '';
     history.replaceState(null, '', `/drone?tracker=${encodeURIComponent(state.trackerId)}`);
     loadFull().catch(showLoadError);
   });
   $('flight').addEventListener('change', e => {
     state.flight = e.target.value;
-    state.rangeStart = null; state.rangeEnd = null;
+    state.picked = []; state.note = '';
     const s = currentSession();
     state.shownKey = `${state.trackerId}|${s ? s.id : ''}`;
     drawChips(); drawPath(true); drawTable();
   });
-  $('clearRange').addEventListener('click', () => { state.rangeStart = null; state.rangeEnd = null; drawRange(); });
-  $('showArea').addEventListener('change', drawRange);
-  $('showStartEnd').addEventListener('change', drawRange);
+  $('showArea').addEventListener('change', drawSummary);
+  $('measureBtn').addEventListener('click', () => setMeasuring(!state.measuring));
+  $('measureDone').addEventListener('click', () => setMeasuring(false));
+  $('measureClear').addEventListener('click', () => { state.picked = []; state.note = ''; drawMeasure(); drawTableMarks(); });
+  $('measureUndo').addEventListener('click', () => { state.picked.pop(); state.note = ''; drawMeasure(); drawTableMarks(); });
 
   function showLoadError(err) {
     $('message').textContent = err.status === 404

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { startServer, stopMongo, IMAGES } = require('./helpers');
+const { startServer, stopMongo } = require('./helpers');
 const { cell } = require('../src/csv');
 
 test.after(stopMongo);
@@ -73,7 +73,7 @@ test('CSV cell protection', () => {
 
 test('data and logins survive a server restart', async () => {
   const first = await startServer({ dbName: `drone_tag_restart_${process.pid}` });
-  const r = await first.post('/api/data?trackerId=KEEP&lat=23.2&lon=72.2&FlightId=3', { body: IMAGES.jpeg, headers: { 'Content-Type': 'image/jpeg' } });
+  const r = await first.post('/api/data', { json: { TrackerId: 'KEEP', Latitude: 23.2, Longitude: 72.2, FlightId: 3 } });
   assert.equal(r.status, 200);
   await first.post('/api/data', { json: { intervalMs: 20000 } });
   const cookie = (await first.post('/auth/login')).headers.get('set-cookie').split(';')[0];
@@ -83,12 +83,8 @@ test('data and logins survive a server restart', async () => {
   try {
     const d = (await second.get('/api/data/KEEP')).body;
     assert.equal(d.pointCount, 1);
-    assert.equal(d.photoCount, 1);
     assert.equal(d.latest.flightId, 3);
     assert.equal(d.intervalMs, 20000);
-    const img = await second.get(d.latestPhoto.url);
-    assert.equal(img.status, 200);
-    assert.equal(Buffer.compare(img.body, IMAGES.jpeg), 0);
     // The cookie signing key is kept in the database, so the login still works.
     assert.equal((await second.get('/', { headers: { Cookie: cookie } })).status, 200);
     // New seq numbers keep increasing after the restart.

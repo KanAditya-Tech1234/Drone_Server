@@ -107,3 +107,29 @@ test('GPS jump through the API is marked gpsJump', async () => {
     await srv.close(); await srv.drop();
   }
 });
+
+test('measuring picked points: the click order does not matter', () => {
+  const corner = ([e, n], seq) => ({ ...offset(e, n), seq });
+  const square = [[0, 0], [80, 0], [80, 90], [0, 90]].map(corner);
+  // Every one of the 24 click orders of the 4 corners gives the same shape.
+  const orders = [];
+  const permute = (rest, done) => (rest.length ? rest.forEach((x, i) => permute(rest.filter((_, j) => j !== i), done.concat([x]))) : orders.push(done));
+  permute(square, []);
+  assert.equal(orders.length, 24);
+  for (const order of orders) {
+    assert.ok(Math.abs(Geo.areaOfPointsM2(order) - 7200) < 2);              // 80 m x 90 m
+    assert.ok(Math.abs(Geo.perimeterOfPointsM(order) - 340) < 0.1);
+    assert.deepEqual(Geo.orderAround(order).map(p => p.seq), Geo.orderAround(square).map(p => p.seq));
+  }
+  assert.ok(Math.abs(Geo.areaOfPointsM2(square) / Geo.M2_PER_ACRE - 1.779) < 0.001);
+
+  // A field with one corner cut off, picked in a jumbled order: 9000 - 1500 = 7500 m².
+  const cut = [[30, 100], [0, 0], [90, 50], [0, 100], [90, 0]].map(corner);
+  assert.ok(Math.abs(Geo.areaOfPointsM2(cut) - 7500) < 2);
+  // Three points: a triangle.
+  assert.ok(Math.abs(Geo.areaOfPointsM2([[0, 100], [100, 0], [0, 0]].map(corner)) - 5000) < 2);
+  // Fewer than 3 points: no area.
+  assert.equal(Geo.areaOfPointsM2(square.slice(0, 2)), 0);
+  // Distance along points in a given order (used for the closed edge).
+  assert.ok(Math.abs(Geo.pathLengthM(square, false) - 250) < 0.1);
+});

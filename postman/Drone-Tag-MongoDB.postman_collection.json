@@ -12,10 +12,6 @@
     {
       "key": "trackerId",
       "value": "DRONE-01"
-    },
-    {
-      "key": "camId",
-      "value": "CAM-01"
     }
   ],
   "item": [
@@ -78,7 +74,7 @@
           ]
         },
         {
-          "name": "B) form-data with image",
+          "name": "B) form-data position (all fields)",
           "request": {
             "method": "POST",
             "header": [],
@@ -139,108 +135,11 @@
                   "key": "TotalAcres",
                   "value": "152.75",
                   "type": "text"
-                },
-                {
-                  "key": "image",
-                  "type": "file",
-                  "src": [],
-                  "description": "Choose any image file (JPEG, PNG, WebP, HEIC ...), max 15 MB"
                 }
               ]
             },
             "url": "{{baseUrl}}/api/data",
-            "description": "Text fields + optional file field \"image\". In the Body tab, pick a file for \"image\" first."
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('intervalMs in reply', () => pm.expect(pm.response.json()).to.have.property('intervalMs'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "C) raw image body (camera board)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "image/jpeg"
-              }
-            ],
-            "body": {
-              "mode": "file",
-              "file": {
-                "src": ""
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/data?trackerId={{camId}}&lat=23.0583&lon=72.5214&alt=20&ts=2026-10-27%2010:00:20&filename=photo.jpg&FlightId=12&BatteryHealth=94&BatteryStatus=GOOD&FlightAcres=2.5&SessionAcres=7.25&TotalAcres=152.75",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "data"
-              ],
-              "query": [
-                {
-                  "key": "trackerId",
-                  "value": "{{camId}}"
-                },
-                {
-                  "key": "lat",
-                  "value": "23.0583"
-                },
-                {
-                  "key": "lon",
-                  "value": "72.5214"
-                },
-                {
-                  "key": "alt",
-                  "value": "20"
-                },
-                {
-                  "key": "ts",
-                  "value": "2026-10-27%2010:00:20"
-                },
-                {
-                  "key": "filename",
-                  "value": "photo.jpg"
-                },
-                {
-                  "key": "FlightId",
-                  "value": "12"
-                },
-                {
-                  "key": "BatteryHealth",
-                  "value": "94"
-                },
-                {
-                  "key": "BatteryStatus",
-                  "value": "GOOD"
-                },
-                {
-                  "key": "FlightAcres",
-                  "value": "2.5"
-                },
-                {
-                  "key": "SessionAcres",
-                  "value": "7.25"
-                },
-                {
-                  "key": "TotalAcres",
-                  "value": "152.75"
-                }
-              ]
-            },
-            "description": "The image file itself is the body; the details go in the URL. In the Body tab (binary), select an image file first."
+            "description": "The same fields as text form-data. Images are not stored (a file sent here is ignored)."
           },
           "event": [
             {
@@ -335,7 +234,7 @@
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/api/data/{{trackerId}}",
-            "description": "That drone's flights, points and images (not the image bytes)."
+            "description": "That drone's flights and points."
           },
           "event": [
             {
@@ -356,26 +255,6 @@
             "header": [],
             "url": "{{baseUrl}}/api/data/{{trackerId}}?since=0",
             "description": "Only points with seq greater than since."
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Newest image of a drone",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{baseUrl}}/api/data/{{camId}}?photo=latest",
-            "description": "The image exactly as uploaded."
           },
           "event": [
             {

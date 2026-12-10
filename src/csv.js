@@ -22,13 +22,12 @@ function cell(value) {
 }
 
 const HEADER = ['tracker_id', 'date_time_ist', 'latitude', 'longitude', 'altitude', 'device_timestamp',
-  'photo_id', 'photo_url', 'distance_from_start_m', 'flight_id', 'battery_health', 'battery_status',
+  'distance_from_start_m', 'flight_id', 'battery_health', 'battery_status',
   'flight_acres', 'session_acres', 'total_acres'];
 
-function pointsToCsv(points, photoUrlFor) {
+function pointsToCsv(points) {
   const rows = points.map(p => [
     p.trackerId, toIST(p.recordedAt || p.receivedAt), p.lat, p.lon, p.altitude ?? '', p.timestamp ?? '',
-    p.photoId ?? '', p.photoId ? photoUrlFor(p) : '',
     p.distanceFromStartM ?? '',
     p.flightId ?? '', p.batteryHealth ?? '', p.batteryStatus ?? '',
     p.flightAcres ?? '', p.sessionAcres ?? '', p.totalAcres ?? '',

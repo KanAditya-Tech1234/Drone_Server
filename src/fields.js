@@ -82,7 +82,7 @@ function formatAltitude(alt) {
 
 // Reads one report. Returns { errors: [...], report } where report holds the
 // cleaned values; hasFix says whether the coordinates can go on the map.
-function readReport(data, { hasImage }) {
+function readReport(data) {
   const trackerId = String(pick(data, 'TrackerId', 'trackerId', 'trackerID', 'id') ?? 'UNKNOWN').trim().slice(0, 100) || 'UNKNOWN';
   const lat = toNumber(pick(data, 'Latitude', 'latitude', 'lat'));
   const lon = toNumber(pick(data, 'Longitude', 'longitude', 'lon', 'lng'));
@@ -92,7 +92,7 @@ function readReport(data, { hasImage }) {
   const extra = readExtraFields(data);
 
   const errors = [];
-  if (!hasImage && !hasFix) errors.push('invalid or missing coordinates (Latitude/Longitude)');
+  if (!hasFix) errors.push('invalid or missing coordinates (Latitude/Longitude)');
   errors.push(...extra.errors);
 
   return {

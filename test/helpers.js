@@ -59,17 +59,9 @@ async function stopMongo() {
   if (mongo) { await mongo.stop(); mongo = null; }
 }
 
-// Tiny valid-looking image files (only the first bytes matter for type detection).
+// A tiny JPEG-looking file, for checking that uploaded images are ignored.
 const IMAGES = {
   jpeg: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60, 1)]),
-  png: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(60, 2)]),
-  gif: Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(60, 3)]),
-  webp: Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(60, 4)]),
-  bmp: Buffer.concat([Buffer.from('BM'), Buffer.alloc(60, 5)]),
-  tiff: Buffer.concat([Buffer.from('II*\0'), Buffer.alloc(60, 6)]),
-  heic: Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(60, 7)]),
-  avif: Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypavif'), Buffer.alloc(60, 8)]),
-  svg: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
 };
 
 // Metres east/north of a base point -> { lat, lon }.

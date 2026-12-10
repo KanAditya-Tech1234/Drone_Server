@@ -23,8 +23,6 @@ services:
         value: "300"
       - key: MAX_DRONE_SPEED_MPS
         value: "50"
-      - key: MAX_IMAGES
-        value: "2000"
       - key: ALLOW_RESET
         value: "false"
       # The test-only in-memory MongoDB is not downloaded on Render.

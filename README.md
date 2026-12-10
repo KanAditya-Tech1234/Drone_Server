@@ -1,15 +1,14 @@
 # Drone Tag (MongoDB edition)
 
-Drones (GPS tags and camera boards) send positions and photos to one API. Everything is stored in a free
-**MongoDB Atlas** cluster and shown on a **Live map** and a **Drone dashboard**. It runs on a free
+Drones send their GPS positions to one API. Everything is stored in a free **MongoDB Atlas** cluster
+and shown on a **Live map** and a **Drone dashboard** (street map or satellite view). It runs on a free
 **Render** web service.
 
 **Nothing is stored on the server's disk.** Render's free disk is wiped on every restart, deploy and sleep.
-Every position, every image (GridFS) and every setting lives in MongoDB, so a restart loses nothing.
+Every position and every setting lives in MongoDB, so a restart loses nothing. Images are not stored.
 
-- Node.js 22, Express 4, the official `mongodb` driver, `multer` (memory storage)
-- Plain HTML/CSS/JS pages, Leaflet 1.9.4 with OpenStreetMap tiles
-- Images are stored in MongoDB GridFS (bucket `images`)
+- Node.js 22, Express 4, the official `mongodb` driver, `multer` (reads form-data)
+- Plain HTML/CSS/JS pages, Leaflet 1.9.4 with OpenStreetMap street tiles and Esri World Imagery satellite tiles
 
 ## Files
 
@@ -19,9 +18,8 @@ Every position, every image (GridFS) and every setting lives in MongoDB, so a re
 | `src/app.js` | Routes: device API, login, pages, CSV export, health |
 | `src/store.js` | Everything that reads or writes MongoDB |
 | `src/fields.js` | Reads and checks the fields of an upload |
-| `src/images.js` | Image type from the file's first bytes (SVG refused) |
 | `src/sessions.js`, `src/distance.js`, `src/time.js` | Flights, distance flown, IST timestamps |
-| `public/js/geo.js` | Distance math shared by the server and the dashboard |
+| `public/js/geo.js` | Distance and area math shared by the server and the dashboard |
 | `views/`, `public/` | Login page, Live map, Drone dashboard |
 | `test/` | Automated tests (`npm test`, in-memory MongoDB) |
 | `tools/simulate.js` | Sends a test flight |
@@ -42,9 +40,7 @@ never in the code, in GitHub or in a chat.
 
 ### Space on the free cluster
 
-The M0 cluster holds **512 MB**. Images use most of it. `GET /health` shows `storageUsedMB`.
-At most `MAX_IMAGES` images are kept (default 2000); when a new image would go over, the oldest are
-deleted first (their positions stay). Lower `MAX_IMAGES` if your photos are large.
+The M0 cluster holds **512 MB**, which is plenty for positions (well under 1 KB each). `GET /health` shows `storageUsedMB`.
 
 ## 2. Run it on your computer
 
@@ -87,7 +83,6 @@ npm test
 | `DEFAULT_INTERVAL_MS` | `10000` |
 | `OFFLINE_AFTER_SECONDS` | `300` |
 | `MAX_DRONE_SPEED_MPS` | `50` |
-| `MAX_IMAGES` | `2000` |
 | `ALLOW_RESET` | `false` |
 | `MONGOMS_DISABLE_POSTINSTALL` | `1` (skips the test database download) |
 
@@ -111,7 +106,7 @@ so the drones need no change. Because of that, `{"action":"reset"}` (delete ever
 
 ### `POST /api/data`
 
-One endpoint, three kinds of body (worked out from the body itself):
+One endpoint, two kinds of body (worked out from the body itself):
 
 **A) JSON position**
 
@@ -121,15 +116,16 @@ One endpoint, three kinds of body (worked out from the body itself):
   "FlightAcres": 2.5, "SessionAcres": 7.25, "TotalAcres": 152.75 }
 ```
 
-**B) form-data**: the same fields as text, plus an optional file field `image`.
+**B) form-data**: the same fields as text.
 
-**C) raw image file** as the body, details in the URL:
-`POST /api/data?trackerId=CAM-01&lat=23.0583&lon=72.5214&alt=20&ts=2026-10-27%2010:00:20&filename=photo.jpg&FlightId=12&BatteryHealth=94&BatteryStatus=GOOD&FlightAcres=2.5&SessionAcres=7.25&TotalAcres=152.75`
+**Images are not stored.** Older firmware that still sends a photo keeps working: a file inside form-data
+is ignored, and a photo sent as the raw body with the position in the URL
+(`?trackerId=...&lat=...&lon=...`) stores only the position.
 
 | Field | Also accepted as | Rule |
 |---|---|---|
 | `TrackerId` | `trackerId`, `trackerID`, `id` | default `UNKNOWN`; upper/lower case ignored |
-| `Latitude` | `latitude`, `lat` | -90..90; required unless an image is sent |
+| `Latitude` | `latitude`, `lat` | -90..90; required |
 | `Longitude` | `longitude`, `lon`, `lng` | -180..180; `0,0` = no GPS fix |
 | `Altitude` | `altitude`, `alt` | `"15"` is stored as `"15m"` |
 | `Timestamp` | `timestamp`, `ts`, `time` | `YYYY-MM-DD HH:MM:SS` in IST, ISO 8601, or Unix s/ms |
@@ -137,9 +133,8 @@ One endpoint, three kinds of body (worked out from the body itself):
 | `BatteryHealth` | `battery_health`, `batthealth` | any whole number |
 | `BatteryStatus` | `battery_status`, `battstatus` | text up to 40 characters |
 | `FlightAcres`, `SessionAcres`, `TotalAcres` | `flight_acres`, ... | any number, decimals allowed |
-| `image` | form-data file / raw body | any image type, max 15 MB, SVG refused |
 
-Reply: `{"status":"ok","intervalMs":10000,"photoId":"<id or null>"}`. `intervalMs` is the delay the drone
+Reply: `{"status":"ok","intervalMs":10000}`. `intervalMs` is the delay the drone
 waits before its next upload. Errors: `400 {"status":"error","message":"..."}` and nothing is stored.
 
 Settings through the same endpoint: `{"intervalMs": 10000}` (1000..300000) and `{"action":"reset"}`
@@ -147,8 +142,8 @@ Settings through the same endpoint: `{"intervalMs": 10000}` (1000..300000) and `
 
 ### `GET /api/data/<TrackerId>` and `GET /api/data`
 
-- `GET /api/data/<TrackerId>`: that drone's flights (`sessions`, `session`), points and images.
-- `?since=<seq>`: only newer points. `?photo=<photoId>`: the image as uploaded. `?photo=latest`: the newest image.
+- `GET /api/data/<TrackerId>`: that drone's flights (`sessions`, `session`) and points.
+- `?since=<seq>`: only newer points.
 - `GET /api/data`: every drone, with `trackerStatus` (each drone's latest flight), for the Live map.
 
 ### `GET /health`
@@ -165,6 +160,11 @@ All of a drone's points as CSV (UTF-8 with BOM, times in IST, formula-safe cells
 - Distance flown is the sum of the hops between positions. Moves under 3 m (GPS jitter) are not counted.
   A single fix that is faster than `MAX_DRONE_SPEED_MPS` out and back, landing within 20% of where it
   started, is a GPS jump: skipped and marked `gpsJump: true`.
+- **Measuring on the dashboard**: press *Measure distance & area* and click 3 to 8 points of the flight,
+  in any order. The points are joined around their middle (clockwise from north), so the same points
+  always give the same shape, whatever order they were clicked in. The page shows the area inside them
+  (acres, hectares, m²; shoelace formula on the points converted to metres), the distance around the
+  shape, and how far the drone flew between the earliest and the latest picked point.
 - The zig-zag test flight (0,0 → 40,0 → 80,0 → 80,30 → 40,30 → 0,30 → 0,60 → 40,60 → 80,60 → 80,90 metres)
   gives **330 m flown** and an **80 m × 90 m** area box.
 
@@ -174,7 +174,6 @@ Import `postman/Drone-Tag-MongoDB.postman_collection.json`. Set the collection v
 `http://localhost:3000` or your Render address (`https://<name>.onrender.com`).
 
 1. **Health**: should say `"database":"connected"`.
-2. **A) JSON position**: Send. Reply `{"status":"ok","intervalMs":10000,"photoId":null}`.
-3. **B) form-data with image**: Body tab → choose a file for the `image` row → Send. Reply has a `photoId`.
-4. **C) raw image body**: Body tab → *binary* → select an image file → Send.
-5. **GET One drone**: shows the stored points with all fields; **Newest image** shows the photo.
+2. **A) JSON position**: Send. Reply `{"status":"ok","intervalMs":10000}`.
+3. **B) form-data position**: Send. Same reply.
+4. **GET One drone**: shows the stored points with all fields.

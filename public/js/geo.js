@@ -89,5 +89,69 @@
     return points.length ? summaryBetween(points, points[0].seq, seq) : null;
   }
 
-  return { haversineM, boxSides, areaBox, startEndBox, summaryBetween, summaryUpTo, round1 };
+  // ---- Measuring with points the user picks (3 to 8 of them) ----
+
+  // Length of the path through the points in the given order; closed = back to the first.
+  function pathLengthM(points, closed) {
+    let m = 0;
+    for (let i = 1; i < points.length; i++) m += haversineM(points[i - 1], points[i]);
+    if (closed && points.length > 2) m += haversineM(points[points.length - 1], points[0]);
+    return m;
+  }
+
+  // Points as metres east/north of their middle. Fine for fields and farms
+  // (a few km across): the error is far below GPS accuracy.
+  function toMetres(points) {
+    const lat0 = points.reduce((s, p) => s + p.lat, 0) / points.length;
+    const lon0 = points.reduce((s, p) => s + p.lon, 0) / points.length;
+    const k = Math.cos(rad(lat0));
+    return points.map(p => ({ x: rad(p.lon - lon0) * EARTH_RADIUS_M * k, y: rad(p.lat - lat0) * EARTH_RADIUS_M }));
+  }
+
+  // Area in m² of the shape made by joining the points in order and back to
+  // the first (shoelace formula). Fewer than 3 points: 0.
+  function polygonAreaM2(points) {
+    if (points.length < 3) return 0;
+    const xy = toMetres(points);
+    let twice = 0;
+    for (let i = 0; i < xy.length; i++) {
+      const a = xy[i];
+      const b = xy[(i + 1) % xy.length];
+      twice += a.x * b.y - b.x * a.y;
+    }
+    return Math.abs(twice) / 2;
+  }
+
+  // The same points, put in order around their middle: clockwise, starting
+  // from the one due north of the middle. Joining them in this order never
+  // gives crossing sides, and the result does not depend on the order the
+  // points were picked in: the same points always give the same shape.
+  function orderAround(points) {
+    if (points.length < 3) return points.slice();
+    const xy = toMetres(points);
+    const angle = i => {
+      const a = Math.atan2(xy[i].x, xy[i].y);           // 0 = north, growing clockwise
+      return a < 0 ? a + 2 * Math.PI : a;
+    };
+    const dist = i => Math.hypot(xy[i].x, xy[i].y);
+    return points
+      .map((p, i) => ({ p, a: angle(i), d: dist(i), seq: Number.isFinite(p.seq) ? p.seq : i }))
+      .sort((u, v) => (u.a - v.a) || (u.d - v.d) || (u.seq - v.seq))
+      .map(o => o.p);
+  }
+
+  // Area in m² inside the points, whatever order they come in.
+  function areaOfPointsM2(points) {
+    return polygonAreaM2(orderAround(points));
+  }
+
+  // Distance around the points (back to the first), whatever order they come in.
+  function perimeterOfPointsM(points) {
+    return pathLengthM(orderAround(points), true);
+  }
+
+  const M2_PER_ACRE = 4046.8564224;
+
+  return { haversineM, boxSides, areaBox, startEndBox, summaryBetween, summaryUpTo, round1,
+    pathLengthM, polygonAreaM2, orderAround, areaOfPointsM2, perimeterOfPointsM, M2_PER_ACRE };
 });

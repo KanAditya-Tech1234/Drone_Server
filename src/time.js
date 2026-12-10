@@ -1,4 +1,4 @@
-// When was a GPS point / image really recorded?
+// When was a GPS point really recorded?
 //
 // Both sketches send "Timestamp" as "YYYY-MM-DD HH:MM:SS" that the firmware has
 // ALREADY converted to IST (no zone marker), so such a value is read as IST and
