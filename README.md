@@ -94,8 +94,9 @@ minute. No data is lost, because it is all in MongoDB.
 
 ## Login
 
-The login page has one button, **Log in**. It sets a signed, HttpOnly cookie valid for 7 days; the Live map,
-the Drone dashboard and the CSV export need it.
+The login page has one button, **Log in**. It sets a signed, HttpOnly cookie that the Live map, the Drone
+dashboard and the CSV export need. It is a browser-session cookie: **closing the browser logs you out**, and the
+next visit asks to log in again. A login also ends after 12 hours if the browser is left open.
 
 **This login is only a door, not security.** Anyone who opens the site can press the button. The device
 API (`POST /api/data`, `GET /api/data/...`) and `/health` need no login at all, exactly like the old server,

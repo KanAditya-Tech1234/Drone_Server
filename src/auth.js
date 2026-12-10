@@ -1,11 +1,16 @@
-// The one-button login. POST /auth/login sets a signed cookie valid for 7 days;
-// the two pages and the CSV export need it. This is a door, not security:
-// anyone who opens the site can press the button.
+// The one-button login. POST /auth/login sets a signed cookie; the two pages
+// and the CSV export need it. This is a door, not security: anyone who opens
+// the site can press the button.
+//
+// The cookie is a browser-session cookie (no Max-Age / Expires), so the
+// browser deletes it when it is closed and the next visit asks to log in
+// again. The signed time inside it also ends the login after 12 hours, for a
+// browser that is left open or that restores its tabs on start-up.
 
 const crypto = require('crypto');
 
 const COOKIE = 'dt_session';
-const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 function createAuth({ secret, now = Date.now }) {
   const sign = value => crypto.createHmac('sha256', secret).update(value).digest('base64url');
@@ -36,7 +41,7 @@ function createAuth({ secret, now = Date.now }) {
 
   function login(req, res) {
     const expires = String(now() + MAX_AGE_MS);
-    res.cookie(COOKIE, `${expires}.${sign(expires)}`, { ...cookieOptions(req), maxAge: MAX_AGE_MS });
+    res.cookie(COOKIE, `${expires}.${sign(expires)}`, cookieOptions(req));   // no maxAge: gone when the browser closes
     res.set('Cache-Control', 'no-store').json({ status: 'ok' });
   }
 

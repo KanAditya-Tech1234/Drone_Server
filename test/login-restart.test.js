@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { startServer, stopMongo } = require('./helpers');
+const { startServer, stopMongo, clock } = require('./helpers');
 const { cell } = require('../src/csv');
 
 test.after(stopMongo);
@@ -27,7 +27,8 @@ test('login button sets the cookie; pages redirect without it; logout clears it'
     assert.match(setCookie, /dt_session=/);
     assert.match(setCookie, /HttpOnly/i);
     assert.match(setCookie, /SameSite=Lax/i);
-    assert.match(setCookie, /Max-Age=604800/);
+    // A browser-session cookie: no Max-Age or Expires, so closing the browser logs out.
+    assert.doesNotMatch(setCookie, /Max-Age|Expires/i);
     const cookie = setCookie.split(';')[0];
 
     r = await srv.get('/', { headers: { Cookie: cookie } });
@@ -57,6 +58,22 @@ test('login button sets the cookie; pages redirect without it; logout clears it'
 
     r = await srv.post('/auth/logout', { headers: { Cookie: cookie } });
     assert.match(r.headers.get('set-cookie'), /dt_session=;/);
+  } finally {
+    await srv.close(); await srv.drop();
+  }
+});
+
+test('a login ends after 12 hours even if the browser stays open', async () => {
+  const now = clock('2026-12-10T08:00:00Z');
+  const srv = await startServer({ now });
+  try {
+    const cookie = (await srv.post('/auth/login')).headers.get('set-cookie').split(';')[0];
+    now.add(12 * 60 * 60 * 1000 - 1000);
+    assert.equal((await srv.get('/', { headers: { Cookie: cookie } })).status, 200);
+    now.add(2000);
+    const r = await srv.get('/', { headers: { Cookie: cookie } });
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get('location'), '/login?next=%2F');
   } finally {
     await srv.close(); await srv.drop();
   }
