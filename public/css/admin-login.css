@@ -1,0 +1,70 @@
+/* Admin login: a radar scope in flat airfield blue beside a plain white sign-in
+   form, with windsock orange as the only accent. No green: that is the user login.
+   One turn of the beam takes --turn; each drone flashes when the beam reaches it. */
+.tower {
+  --turn: 6s; --blue: #1c4f7c; --line: #5f8bb0; --orange: #c8421a; --ink: #17293a; --soft: #566675;
+  min-height: 100vh; min-height: 100svh; overflow-x: hidden; color: var(--ink);
+  display: grid; grid-template-columns: 56fr 44fr; background: #fff;
+}
+
+.scope { background: var(--blue); display: grid; place-items: center; overflow: hidden; padding: 24px; }
+.radar { position: relative; width: min(82vh, 100%); aspect-ratio: 1; transition: transform .65s ease-in; }
+.radar svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sweep {
+  position: absolute; inset: 4%; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 285deg, rgba(255, 255, 255, .42) 360deg);
+  animation: turn var(--turn) linear infinite;
+}
+@keyframes turn { to { transform: rotate(360deg); } }
+.rings { fill: none; stroke: var(--line); stroke-width: 1; }
+.ticks { fill: none; stroke: var(--line); stroke-width: 8; stroke-dasharray: .6 5.4; }
+.hub { fill: #fff; }
+.blip { color: #a9c6de; }
+.blip use { animation: lit var(--turn) linear var(--delay) infinite; }
+.echo { fill: none; stroke: #ffb59c; stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: echo var(--turn) ease-out var(--delay) infinite; }
+@keyframes lit { 0%, 12% { color: #ff9a78; } 50%, 100% { color: #a9c6de; } }
+@keyframes echo { 0% { opacity: 1; transform: scale(.7); } 28%, 100% { opacity: 0; transform: scale(2.6); } }
+/* Delay = the drone's compass angle / 360 x one turn (minus a whole turn, so it runs at once). */
+.b1 { --delay: calc(var(--turn) * -.871); }
+.b2 { --delay: calc(var(--turn) * -.669); }
+.b3 { --delay: calc(var(--turn) * -.442); }
+.b4 { --delay: calc(var(--turn) * -.203); }
+
+.desk { width: 100%; max-width: 400px; margin: 0; padding: 32px 28px; align-self: center; justify-self: center; }
+.desk img { display: block; }
+.desk h1 { margin: 16px 0 4px; font-size: 30px; font-weight: 700; }
+.desk p { margin: 0 0 26px; color: var(--soft); }
+.desk label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.desk input {
+  width: 100%; padding: 12px 14px; margin-bottom: 16px; font-size: 16px; color: var(--ink);
+  background: #fff; border: 1px solid #8494a2; border-radius: 4px;
+}
+.desk input:focus { outline: 2px solid var(--blue); outline-offset: 0; border-color: var(--blue); }
+.secret { position: relative; }
+.secret input { padding-right: 74px; }
+.secret button { position: absolute; right: 6px; top: 6px; padding: 7px 10px; border: 0; background: none; color: var(--blue); font-size: 14px; font-weight: 600; cursor: pointer; }
+.enter {
+  width: 100%; padding: 13px; margin-top: 4px; border: 0; border-radius: 4px; cursor: pointer;
+  background: var(--orange); color: #fff; font-size: 16px; font-weight: 700;
+}
+.enter:hover { background: #ab3512; }
+.enter:disabled { opacity: .75; cursor: default; }
+.enter:focus-visible, .secret button:focus-visible, .back:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.problem { min-height: 1.5em; margin: 12px 0; color: #a8200d; font-size: 14px; font-weight: 600; }
+.back { color: var(--soft); font-size: 14px; }
+
+/* Wrong password: the form shakes. Right one: the radar zooms in. */
+.desk.wrong form { animation: shake .4s ease; }
+@keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+.granted .radar { transform: scale(2.6); }
+.granted .desk { opacity: 0; transition: opacity .4s ease; }
+
+@media (max-width: 820px) {
+  .tower { grid-template-columns: minmax(0, 1fr); grid-template-rows: 34vh 1fr; }
+  .scope { padding: 12px; }
+  .radar { width: auto; height: calc(34vh - 24px); }
+  .desk { align-self: start; padding: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tower *, .tower { animation: none !important; transition: none !important; }
+}

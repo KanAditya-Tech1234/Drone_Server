@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Control room · Drone Tag</title>
+  <link rel="icon" href="/images/logo.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/admin-login.css">
+</head>
+<body class="tower">
+  <!-- A control-room radar: each drone lights up as the beam passes over it. Decorative only. -->
+  <div class="scope" aria-hidden="true"><div class="radar">
+    <div class="sweep"></div>
+    <svg viewBox="-200 -200 400 400" focusable="false">
+      <defs>
+        <g id="quad">
+          <path d="M-7,-7 L7,7 M7,-7 L-7,7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          <g fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="-8" cy="-8" r="4.2"/><circle cx="8" cy="-8" r="4.2"/><circle cx="-8" cy="8" r="4.2"/><circle cx="8" cy="8" r="4.2"/>
+          </g>
+          <circle r="3.4" fill="currentColor"/>
+        </g>
+      </defs>
+      <g class="rings">
+        <circle r="48"/><circle r="96"/><circle r="144"/><circle r="192"/>
+        <path d="M-192,0 H192 M0,-192 V192"/>
+      </g>
+      <circle class="ticks" r="186" pathLength="360"/>
+      <g class="blip b1" transform="translate(74,-70)"><circle class="echo" r="12"/><use href="#quad"/></g>
+      <g class="blip b2" transform="translate(112,62)"><circle class="echo" r="12"/><use href="#quad"/></g>
+      <g class="blip b3" transform="translate(-40,104)"><circle class="echo" r="12"/><use href="#quad"/></g>
+      <g class="blip b4" transform="translate(-118,-36)"><circle class="echo" r="12"/><use href="#quad"/></g>
+      <circle class="hub" r="5"/>
+    </svg>
+  </div></div>
+
+  <main class="desk">
+    <img src="/images/logo.png" alt="Drone Tag logo" width="64" height="64">
+    <h1>Control room</h1>
+    <p>Authorised staff only.</p>
+    <form id="form">
+      <label for="username">User name</label>
+      <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+      <label for="password">Password</label>
+      <div class="secret">
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button id="show" type="button" aria-pressed="false">Show</button>
+      </div>
+      <button id="submit" class="enter" type="submit">Sign in</button>
+      <div id="error" class="problem" role="alert"></div>
+    </form>
+    <a class="back" href="/login">Back to the site</a>
+  </main>
+  <script src="/js/admin-login.js"></script>
+</body>
+</html>

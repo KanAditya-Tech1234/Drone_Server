@@ -4,6 +4,7 @@ const path = require('path');
 const express = require('express');
 const multer = require('multer');
 const { createAuth } = require('./auth');
+const { createAdmin } = require('./admin');
 const { readReport, hasCoordinates } = require('./fields');
 const { buildSessions } = require('./sessions');
 const { pointsToCsv, toIST } = require('./csv');
@@ -44,7 +45,7 @@ const discardFiles = {
   _removeFile(req, file, cb) { cb(null); },
 };
 
-function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset = false, now = Date.now, startedAt = new Date().toISOString() }) {
+function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset = false, adminPassword, now = Date.now, startedAt = new Date().toISOString() }) {
   const app = express();
   const auth = createAuth({ secret: sessionSecret, now });
   app.disable('x-powered-by');
@@ -72,8 +73,17 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
   app.get('/login', page('login.html'));
   app.get('/', auth.requirePage, page('map.html'));
   app.get('/drone', auth.requirePage, page('drone.html'));
-  app.post('/auth/login', auth.login);
-  app.post('/auth/logout', auth.logout);
+  const admin = createAdmin({ store, secret: sessionSecret, page, now, startPassword: adminPassword });
+  app.post('/auth/login', wrap(async (req, res) => {
+    auth.login(req, res, await admin.recordLogin(req));
+  }));
+  app.post('/auth/logout', wrap(async (req, res) => {
+    await admin.recordLogout(auth.session(req));
+    auth.logout(req, res);
+  }));
+  app.use('/admin', admin.router);
+  // The open pages ask /api for news every few seconds: that shows who is still there.
+  app.use('/api', (req, res, next) => { admin.recordSeen(auth.session(req)); next(); });
   app.use(express.static(path.join(ROOT, 'public'), { index: false, maxAge: 0 }));
 
   // ------------------------------------------------------------------

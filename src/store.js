@@ -2,11 +2,17 @@
 //   points      one document per GPS position
 //   trackers    one document per drone (lower-case ID), for the drone list
 //   counters    { _id: "seq", value } - the increasing seq number
-//   settings    { _id: "interval", intervalMs }, { _id: "sessionSecret", value }
+//   settings    { _id: "interval", intervalMs }, { _id: "sessionSecret", value },
+//               { _id: "admin", salt, hash } - the admin password, once changed
+//   logins      one document per login to the site; deleted after 90 days
 
 const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
 const { recordedTime } = require('./time');
+
+const LOGIN_DAYS = 90;
+const ADMIN_USER = 'admin';                  // "user" of the admin's own logins, kept apart from the visitors
+const VISITORS = { user: { $ne: ADMIN_USER } };
 
 const POINT_FIELDS = {
   _id: 0, trackerId: 1, lat: 1, lon: 1, altitude: 1, timestamp: 1, recordedAt: 1, timeSource: 1,
@@ -31,10 +37,13 @@ class Store {
     this.trackers = this.db.collection('trackers');
     this.counters = this.db.collection('counters');
     this.settings = this.db.collection('settings');
+    this.logins = this.db.collection('logins');
 
     await Promise.all([
       this.points.createIndex({ trackerKey: 1, seq: 1 }),
       this.points.createIndex({ seq: 1 }),
+      this.logins.createIndex({ user: 1, at: -1 }),
+      this.logins.createIndex({ at: 1 }, { expireAfterSeconds: LOGIN_DAYS * 86400 }),
     ]);
     const s = await this.settings.findOne({ _id: 'interval' });
     if (s && Number.isFinite(s.intervalMs)) this.intervalMs = s.intervalMs;
@@ -119,11 +128,58 @@ class Store {
     return !!(await this.points.findOne({ trackerKey }, { projection: { _id: 1 } }));
   }
 
-  // Deletes every point (counters and settings are kept).
+  // login: { _id: login id, user: id of address + device, at, seenAt, ip, browser, system }
+  async addLogin(login) {
+    await this.logins.insertOne(login);
+  }
+
+  async loginSeen(id, at) {
+    await this.logins.updateOne({ _id: id }, { $max: { seenAt: at } });
+  }
+
+  async endLogin(id, at) {
+    await this.logins.updateOne({ _id: id, outAt: { $exists: false } }, { $set: { outAt: at }, $max: { seenAt: at } });
+  }
+
+  // Newest logins first, of one user or (user = null) of all visitors.
+  async loginHistory(user, limit) {
+    return this.logins.find(user === null ? VISITORS : { user }).sort({ at: -1 }).limit(limit).toArray();
+  }
+
+  // One row per user, last login first, with totals.
+  async loginUsers(nowMs) {
+    const since = days => ({ ...VISITORS, at: { $gte: new Date(nowMs - days * 86400000) } });
+    const [users, lastDay, lastWeek] = await Promise.all([
+      this.logins.aggregate([
+        { $match: VISITORS },
+        { $group: {
+          _id: '$user', ip: { $first: '$ip' }, browser: { $first: '$browser' }, system: { $first: '$system' },
+          logins: { $sum: 1 }, firstAt: { $min: '$at' }, lastAt: { $max: '$at' },
+        } },
+        { $sort: { lastAt: -1 } },
+        { $project: { _id: 0, user: '$_id', ip: 1, browser: 1, system: 1, logins: 1, firstAt: 1, lastAt: 1 } },
+      ]).toArray(),
+      this.logins.countDocuments(since(1)),
+      this.logins.countDocuments(since(7)),
+    ]);
+    const logins = users.reduce((n, u) => n + u.logins, 0);
+    return { totals: { users: users.length, logins, lastDay, lastWeek }, users, keptDays: LOGIN_DAYS };
+  }
+
+  // { salt, hash } or null while the start password is still in use.
+  async adminPassword() {
+    return this.settings.findOne({ _id: 'admin' });
+  }
+
+  async setAdminPassword({ salt, hash }) {
+    await this.settings.updateOne({ _id: 'admin' }, { $set: { salt, hash } }, { upsert: true });
+  }
+
+  // Deletes every point (counters, settings and logins are kept).
   async reset() {
     await this.points.deleteMany({});
     await this.trackers.deleteMany({});
   }
 }
 
-module.exports = { Store };
+module.exports = { Store, ADMIN_USER };

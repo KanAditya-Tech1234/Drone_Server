@@ -73,6 +73,16 @@
 .dots b:nth-child(3) { animation-delay: .4s; }
 @keyframes dot { 30% { opacity: 1; } 60%, 100% { opacity: .2; } }
 
+/* Invisible until the mouse is over it (or it is reached with the Tab key). */
+.admin-link {
+  position: fixed; left: 18px; bottom: 16px; z-index: 3;
+  padding: 10px 22px; border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: .04em;
+  color: #fff; text-decoration: none;
+  background: rgba(4, 20, 13, .75); border: 1px solid rgba(255, 179, 71, .8);
+  opacity: 0; transition: opacity .25s ease;
+}
+.admin-link:hover, .admin-link:focus-visible { opacity: 1; }
+
 /* ---------- login card ---------- */
 .login-glass {
   position: relative; z-index: 2; width: 100%; max-width: 380px; text-align: center;

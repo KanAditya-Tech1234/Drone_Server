@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin · Drone Tag</title>
+  <link rel="icon" href="/images/logo.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/admin"><img src="/images/logo.png" alt="Drone Tag logo"><span>Drone Tag admin</span></a>
+    <nav class="nav"><a href="/admin">Login history</a><a href="/admin/users">Users</a><a href="/admin/admins">Admin logins</a><a href="/">Open the site</a></nav>
+    <button id="openPassword" class="btn small" type="button">Change password</button>
+    <button id="adminLogout" class="btn small" type="button">Log out</button>
+  </header>
+  <main>
+    <div id="startPassword" class="notice" hidden>
+      You are still using the start password. Change it now, because anyone who knows it can open this page.
+    </div>
+
+    <!-- One file, three pages: admin.js shows the part that belongs to the address. -->
+    <div id="historyPage" hidden>
+      <section class="card">
+        <h1>Login history</h1>
+        <p class="muted small">Newest first, up to 200 logins. Click a row to see everything about that user.</p>
+        <div class="table-wrap tall">
+          <table>
+            <thead><tr><th>Login</th><th>Logout</th><th>Stayed</th><th>IP address</th><th>Device</th><th>Browser</th></tr></thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div id="usersPage" hidden>
+      <section class="tiles" aria-label="Login totals">
+        <div class="tile"><div class="name">Different users</div><div class="value" id="tUsers">–</div><div class="sub">By IP address and device</div></div>
+        <div class="tile"><div class="name">Logins, last 24 hours</div><div class="value" id="tDay">–</div></div>
+        <div class="tile"><div class="name">Logins, last 7 days</div><div class="value" id="tWeek">–</div></div>
+        <div class="tile"><div class="name">All logins</div><div class="value" id="tAll">–</div><div class="sub" id="tKept"></div></div>
+      </section>
+      <section class="card">
+        <h1>Users who logged in</h1>
+        <p class="muted small">Click a user to see all their logins and logouts.</p>
+        <div class="table-wrap tall">
+          <table>
+            <thead><tr><th>IP address</th><th>Device</th><th>Browser</th><th>Logins</th><th>First login</th><th>Last login</th></tr></thead>
+            <tbody id="users"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div id="userPage" hidden>
+      <p class="back-link"><a href="/admin/users">← All users</a></p>
+      <section class="card">
+        <h1 id="userName">User</h1>
+        <p class="muted small" id="userFacts"></p>
+        <div class="table-wrap tall">
+          <table>
+            <thead><tr><th>Login</th><th>Logout</th><th>Stayed</th></tr></thead>
+            <tbody id="userLogins"></tbody>
+          </table>
+        </div>
+        <p class="muted small">“Closed” means the user closed the browser or lost the connection without pressing Log out. The time is when their page was last open, accurate to about a minute.</p>
+      </section>
+    </div>
+    <div id="adminsPage" hidden>
+      <section class="card">
+        <h1>Admin logins</h1>
+        <p class="muted small">Every sign-in to this admin panel, newest first. If you do not recognise one, change the password.</p>
+        <div class="table-wrap tall">
+          <table>
+            <thead><tr><th>Login</th><th>Logout</th><th>Stayed</th><th>IP address</th><th>Device</th><th>Browser</th></tr></thead>
+            <tbody id="admins"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <p id="status" class="muted small" role="status"></p>
+  </main>
+
+  <dialog id="passwordDialog" class="password-dialog" aria-labelledby="passwordTitle">
+    <form id="passwordForm">
+      <h2 id="passwordTitle">Change password</h2>
+      <input type="text" name="username" value="admin" autocomplete="username" hidden>
+      <label for="current">Current password</label>
+      <input id="current" type="password" autocomplete="current-password" required>
+      <label for="fresh">New password (at least 8 characters)</label>
+      <input id="fresh" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="repeat">New password again</label>
+      <input id="repeat" type="password" autocomplete="new-password" required>
+      <div id="passwordError" class="error" role="alert"></div>
+      <div class="dialog-actions">
+        <button id="cancelPassword" class="btn" type="button">Cancel</button>
+        <button class="btn primary" type="submit">Change password</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/js/common.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

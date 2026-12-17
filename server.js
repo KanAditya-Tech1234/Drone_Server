@@ -56,6 +56,7 @@ async function start({
     sessionSecret,
     offlineAfterSeconds: numberEnv('OFFLINE_AFTER_SECONDS', 300),
     allowReset: String(process.env.ALLOW_RESET).toLowerCase() === 'true',
+    adminPassword: process.env.ADMIN_PASSWORD || undefined,
     ...(now ? { now } : {}),
   });
 
