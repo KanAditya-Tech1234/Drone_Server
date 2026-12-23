@@ -22,7 +22,7 @@ function cell(value) {
 }
 
 const HEADER = ['tracker_id', 'date_time_ist', 'latitude', 'longitude', 'altitude', 'device_timestamp',
-  'distance_from_start_m', 'flight_id', 'battery_health', 'battery_status',
+  'distance_from_start_m', 'flight_id', 'battery_life_cycle', 'battery_status',
   'flight_acres', 'session_acres', 'total_acres'];
 
 function pointsToCsv(points) {
