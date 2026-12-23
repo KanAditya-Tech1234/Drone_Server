@@ -143,7 +143,8 @@ Settings through the same endpoint: `{"intervalMs": 10000}` (1000..300000) and `
 
 ### `GET /api/data/<TrackerId>` and `GET /api/data`
 
-- `GET /api/data/<TrackerId>`: that drone's flights (`sessions`, `session`) and points.
+- `GET /api/data/<TrackerId>`: that drone's flights (`sessions`, `session`; each with its `flightId`) and points
+  (each with the `sessionId` of its flight).
 - `?since=<seq>`: only newer points.
 - `GET /api/data`: every drone, with `trackerStatus` (each drone's latest flight), for the Live map.
 
@@ -157,7 +158,10 @@ All of a drone's points as CSV (UTF-8 with BOM, times in IST, formula-safe cells
 
 ## Flights and distance
 
-- A flight ends when nothing has arrived for `max(OFFLINE_AFTER_SECONDS, 3 × interval)`; the next point starts a new flight.
+- **The `FlightId` decides the flight**: all points of a drone with the same `FlightId` are one flight, even after a
+  long silence, so a drone must send a new `FlightId` for every flight.
+- A point without a `FlightId` joins the flight in progress, or starts a new one after a silence (below).
+- The latest flight shows as ended when nothing has arrived for `max(OFFLINE_AFTER_SECONDS, 3 × interval)`.
 - Distance flown is the sum of the hops between positions. Moves under 3 m (GPS jitter) are not counted.
   A single fix that is faster than `MAX_DRONE_SPEED_MPS` out and back, landing within 20% of where it
   started, is a GPS jump: skipped and marked `gpsJump: true`.

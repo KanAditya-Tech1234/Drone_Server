@@ -91,6 +91,46 @@ test('through the API: zig-zag flight, distances, then silence starts a new flig
   }
 });
 
+test('the FlightId decides the flight, not the silence between points', async () => {
+  const now = clock('2026-12-01T10:00:00Z');
+  const srv = await startServer({ now });
+  const send = async (FlightId, east, waitMs = 10000) => {
+    const r = await srv.post('/api/data', { json: { TrackerId: 'FID', FlightId, ...offset(east, 0) } });
+    assert.equal(r.status, 200);
+    now.add(waitMs);
+  };
+  const read = async () => (await srv.get('/api/data/FID')).body;
+  const seqsOf = (d, s) => d.points.filter(p => p.sessionId === s.id).map(p => p.seq);
+  try {
+    await send(12, 0);
+    await send(12, 10, 3600000);                       // an hour of silence, same flight
+    await send(12, 20);
+    let d = await read();
+    assert.deepEqual(d.sessions.map(s => s.flightId), [12]);
+    assert.equal(d.session.pointCount, 3);
+    assert.equal(d.session.distance.flownM, 20);
+
+    await send(13, 100);                               // new ID, no silence: new flight
+    await send(undefined, 110);                        // no ID: stays in the flight in progress
+    d = await read();
+    assert.deepEqual(d.sessions.map(s => [s.flightId, s.status, s.pointCount]), [[12, 'ended', 3], [13, 'live', 2]]);
+    assert.equal(d.points[3].distanceFromStartM, 0);
+
+    await send(12, 30);                                // a late point goes to its own flight
+    await send(13, 120, 400000);
+    d = await read();
+    assert.deepEqual(d.sessions.map(s => [s.flightId, s.pointCount]), [[12, 4], [13, 3]]);
+    assert.deepEqual(seqsOf(d, d.sessions[0]), [1, 2, 3, 6]);
+    assert.deepEqual(seqsOf(d, d.sessions[1]), [4, 5, 7]);
+
+    await send(undefined, 0);                          // no ID after a silence: a flight without ID
+    d = await read();
+    assert.deepEqual(d.sessions.map(s => s.flightId), [12, 13, null]);
+  } finally {
+    await srv.close(); await srv.drop();
+  }
+});
+
 test('GPS jump through the API is marked gpsJump', async () => {
   const now = clock('2026-12-01T11:00:00Z');
   const srv = await startServer({ now });

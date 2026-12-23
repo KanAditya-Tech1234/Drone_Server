@@ -1,6 +1,6 @@
-// Drone dashboard: one drone's flights, path, distance tiles, measuring tool and GPS table.
+// Drone dashboard: one drone's flights, path, measuring tool and GPS table.
 (function () {
-  const { el, fmtIST, fmtTimeIST, fmtShortIST, batteryLabel, dash, fmtIndian, fmtM, fmtDuration, arrowIcon, pin, getJSON, addBaseLayers } = window.DT;
+  const { el, fmtIST, fmtTimeIST, fmtShortIST, batteryLabel, dash, fmtIndian, fmtM, arrowIcon, pin, getJSON, addBaseLayers } = window.DT;
   const Geo = window.DTGeo;
   const POLL_MS = 5000;
   const MIN_PICK = 3;
@@ -33,18 +33,11 @@
   }
   function flightPoints(s) {
     if (!s) return [];
-    return state.points.filter(p => p.seq >= s.firstSeq && p.seq <= s.lastSeq);
+    return state.points.filter(p => p.sessionId === s.id);
   }
   function lastGood(fp) {
     for (let i = fp.length - 1; i >= 0; i--) if (!fp[i].gpsJump) return fp[i];
     return fp[fp.length - 1];
-  }
-  // Newest point of the flight that carries `field`.
-  function newestWith(fp, field) {
-    for (let i = fp.length - 1; i >= 0; i--) {
-      if (fp[i][field] !== null && fp[i][field] !== undefined) return fp[i];
-    }
-    return null;
   }
 
   // ------------------------------------------------------------ point details
@@ -57,7 +50,6 @@
       el('div', { class: 'row small' }, 'From start: ', fmtM(p.distanceFromStartM)),
       el('div', { class: 'row small' }, 'Flight ID: ', dash(p.flightId)),
       el('div', { class: 'row small' }, 'Battery: ', dash(p.batteryHealth), ' ', batteryLabel(p.batteryStatus)),
-      el('div', { class: 'row small' }, 'Session acres: ', p.sessionAcres === null || p.sessionAcres === undefined ? '–' : fmtIndian(p.sessionAcres)),
       p.gpsJump ? el('div', { class: 'row small' }, el('span', { class: 'label' }, 'Bad GPS fix (not counted)')) : null);
   }
   function openPointPopup(p) {
@@ -70,7 +62,7 @@
     pointMarkers.clear();
     const s = currentSession();
     const fp = flightPoints(s);
-    if (!fp.length) { drawSummary(); drawMeasure(); return; }
+    if (!fp.length) { drawAreaBox(); drawMeasure(); return; }
     const good = fp.filter(p => !p.gpsJump);
     L.polyline(good.map(p => [p.lat, p.lon]), { color: '#138a4b', weight: 4, opacity: .85, interactive: false }).addTo(pathLayer);
 
@@ -97,33 +89,16 @@
       pointMarkers.set(p.seq, m);
     }
     if (fit) map.fitBounds(good.map(p => [p.lat, p.lon]), { padding: [30, 30], maxZoom: 18 });
-    drawSummary();
+    drawAreaBox();
     drawMeasure();
   }
 
-  // ------------------------------------------------------------ tiles and area box
-  function drawSummary() {
+  // ------------------------------------------------------------ area box
+  function drawAreaBox() {
     const s = currentSession();
-    const fp = flightPoints(s);
-    const sum = s && fp.length ? s.distance : null;
-    $('tFlown').textContent = sum ? fmtM(sum.flownM) : '–';
-    $('tFlownSub').textContent = sum
-      ? `${fmtDuration(sum.durationSec)} · avg ${sum.avgSpeedKmh === null || sum.avgSpeedKmh === undefined ? '–' : sum.avgSpeedKmh + ' km/h'}`
-      : 'No positions in this flight';
-    $('tStraight').textContent = sum ? fmtM(sum.straightLineM) : '–';
-    $('tStraightSub').textContent = sum ? 'As the crow flies' : '';
-
-    const sess = newestWith(fp, 'sessionAcres');
-    $('tSession').textContent = sess ? fmtIndian(sess.sessionAcres) : '–';
-    $('tSessionSub').textContent = sess ? `Sent by the drone · ${fmtTimeIST(sess.recordedAt || sess.receivedAt)}` : 'Not sent by this drone yet';
-
-    const total = newestWith(fp, 'totalAcres');
-    $('tAcres').textContent = total ? fmtIndian(total.totalAcres) : '–';
-    $('tAcresSub').textContent = total ? `Sent by the drone · ${fmtTimeIST(total.recordedAt || total.receivedAt)}` : 'Not sent by this drone yet';
-
     boxLayer.clearLayers();
-    if (sum && $('showArea').checked) {
-      const b = sum.areaBox;
+    if (s && s.distance && $('showArea').checked) {
+      const b = s.distance.areaBox;
       L.rectangle([[b.south, b.west], [b.north, b.east]], { color: '#138a4b', weight: 2, dashArray: '6 6', fill: false, interactive: false }).addTo(boxLayer);
     }
   }
@@ -250,6 +225,7 @@
     const chip = (name, value) => el('span', { class: 'chip' }, name, ' ', el('b', {}, value));
     $('chips').replaceChildren(
       chip('Flights', (d.sessions || []).length),
+      s ? chip('Flight ID', dash(s.flightId)) : null,
       chip('Positions in this flight', fp.length),
       chip('Sends every', `${Math.round(d.intervalMs / 100) / 10} s`),
       s ? chip('Started', fmtIST(s.startedAt)) : null,
@@ -273,9 +249,8 @@
     el('td', {}, fmtIST(p.recordedAt || p.receivedAt), p.timeSource === 'server' ? ' (received)' : ''),
     el('td', {}, dash(p.flightId)),
     el('td', {}, dash(p.batteryHealth)),
-    el('td', {}, batteryLabel(p.batteryStatus)),
     el('td', {}, p.flightAcres === null || p.flightAcres === undefined ? '–' : fmtIndian(p.flightAcres))));
-    $('rows').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: 8, class: 'empty' }, 'No positions in this flight.'))]));
+    $('rows').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: 7, class: 'empty' }, 'No positions in this flight.'))]));
     drawTableMarks();
   }
   // Picked points are highlighted in the table too.
@@ -291,8 +266,12 @@
     const sel = $('flight');
     const opts = [el('option', { value: '' }, 'Latest flight')];
     for (const s of sessions) {
-      const end = s.status === 'live' ? 'now (live)' : fmtShortIST(s.endedAt).slice(11);
-      opts.push(el('option', { value: s.id }, `Flight ${s.number} · ${fmtShortIST(s.startedAt)} → ${end}`));
+      const start = fmtShortIST(s.startedAt);
+      const last = fmtShortIST(s.lastSeenAt);
+      // The day is repeated only when the flight ended on another day.
+      const end = s.status === 'live' ? 'now (live)' : last.slice(0, 10) === start.slice(0, 10) ? last.slice(11) : last;
+      const name = s.flightId === null ? 'No Flight ID' : `Flight ID ${s.flightId}`;
+      opts.push(el('option', { value: s.id }, `${name} · ${start} → ${end}`));
     }
     sel.replaceChildren(...opts);
     sel.value = sessions.some(s => s.id === state.flight) ? state.flight : '';
@@ -379,7 +358,7 @@
     state.shownKey = `${state.trackerId}|${s ? s.id : ''}`;
     drawChips(); drawPath(true); drawTable();
   });
-  $('showArea').addEventListener('change', drawSummary);
+  $('showArea').addEventListener('change', drawAreaBox);
   $('measureBtn').addEventListener('click', () => setMeasuring(!state.measuring));
   $('measureDone').addEventListener('click', () => setMeasuring(false));
   $('measureClear').addEventListener('click', () => { state.picked = []; state.note = ''; drawMeasure(); drawTableMarks(); });

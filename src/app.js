@@ -63,8 +63,8 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
   });
 
   const offlineAfterMs = () => Math.max(Math.max(10, offlineAfterSeconds) * 1000, 3 * store.intervalMs);
-  const sessionsOf = (points, distanceBySeq, jumpSeqs) =>
-    buildSessions(points, { now: now(), offlineAfterMs: offlineAfterMs(), distanceBySeq, jumpSeqs });
+  const sessionsOf = (points, distanceBySeq, jumpSeqs, sessionBySeq) =>
+    buildSessions(points, { now: now(), offlineAfterMs: offlineAfterMs(), distanceBySeq, jumpSeqs, sessionBySeq });
 
   // ------------------------------------------------------------------
   // Pages
@@ -195,9 +195,10 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
 
     const distanceBySeq = new Map();
     const jumpSeqs = new Set();
+    const sessionBySeq = new Map();
     const extra = { offlineAfterMs: offlineAfterMs(), defaultIntervalMs: store.defaultIntervalMs };
     if (trackerKey !== null) {
-      extra.sessions = sessionsOf(allPoints, distanceBySeq, jumpSeqs);
+      extra.sessions = sessionsOf(allPoints, distanceBySeq, jumpSeqs, sessionBySeq);
       extra.session = extra.sessions[extra.sessions.length - 1] || null;
     } else {
       const byTracker = new Map();
@@ -207,7 +208,7 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
         byTracker.get(k).push(p);
       }
       extra.trackerStatus = trackers.map(id => {
-        const list = sessionsOf(byTracker.get(id.toLowerCase()) || [], distanceBySeq, jumpSeqs);
+        const list = sessionsOf(byTracker.get(id.toLowerCase()) || [], distanceBySeq, jumpSeqs, sessionBySeq);
         return { trackerId: id, intervalMs: store.intervalMs, session: list[list.length - 1] || null };
       });
     }
@@ -216,6 +217,7 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
       const o = { ...p };
       if (distanceBySeq.has(p.seq)) o.distanceFromStartM = distanceBySeq.get(p.seq);
       if (jumpSeqs.has(p.seq)) o.gpsJump = true;
+      if (sessionBySeq.has(p.seq)) o.sessionId = sessionBySeq.get(p.seq);
       return o;
     };
 

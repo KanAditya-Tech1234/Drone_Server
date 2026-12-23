@@ -1,10 +1,16 @@
 // Flights (sessions): splits one drone's GPS points into flights and decides
 // whether the latest flight is still live.
 //
-// A drone sends no "power off" message, so a flight counts as ended once
-// nothing has arrived for `offlineAfterMs` (several upload intervals, so one
-// missed upload does not end a flight). A point that arrives after a longer
-// silence starts a new flight; earlier flights never change again.
+// The FlightId sent by the drone decides: all points of one drone with the same
+// FlightId are one flight, even after a long silence or when a late point
+// arrives after the next flight has begun.
+//
+// A point without a FlightId joins the flight in progress; after a silence of
+// more than `offlineAfterMs` it starts a new flight (flightId null).
+//
+// A drone sends no "power off" message, so the latest flight counts as ended
+// once nothing has arrived for `offlineAfterMs` (several upload intervals, so
+// one missed upload does not end a flight).
 
 const { flightDistance } = require('./distance');
 
@@ -35,26 +41,33 @@ function headingFromPath(points) {
 const position = p => ({ lat: p.lat, lon: p.lon, receivedAt: p.receivedAt, seq: p.seq });
 
 // points: one drone's points, oldest first.
-// Returns the flights (oldest first) without their points. If `distanceBySeq`
+// Returns the flights without their points, the one heard from last at the end. If `distanceBySeq`
 // (a Map) is given it receives each point's distance from the start of its
-// flight; `jumpSeqs` (a Set) receives the seqs of skipped bad GPS fixes.
-function buildSessions(points, { now = Date.now(), offlineAfterMs, distanceBySeq = null, jumpSeqs = null }) {
-  const groups = [];
+// flight; `jumpSeqs` (a Set) receives the seqs of skipped bad GPS fixes;
+// `sessionBySeq` (a Map) receives the id of the flight each point belongs to.
+function buildSessions(points, { now = Date.now(), offlineAfterMs, distanceBySeq = null, jumpSeqs = null, sessionBySeq = null }) {
+  const groups = [];                 // { flightId, points }
+  const byFlightId = new Map();
   let current = null;
   let lastTime = -Infinity;
   for (const p of points) {
     if (!validFix(p)) continue;
     const t = Date.parse(p.receivedAt);
-    if (t < lastTime) continue;                        // out of order: never rewrite an older flight
-    if (!current || t - lastTime > offlineAfterMs) {
-      current = [];
+    const flightId = p.flightId ?? null;
+    if (flightId !== null) current = byFlightId.get(flightId) || null;
+    else if (t - lastTime > offlineAfterMs) current = null;
+    if (!current) {
+      current = { flightId, points: [] };
       groups.push(current);
+      if (flightId !== null) byFlightId.set(flightId, current);
     }
-    current.push(p);
-    lastTime = t;
+    current.points.push(p);
+    lastTime = Math.max(lastTime, t);
   }
+  const lastSeqOf = g => g.points[g.points.length - 1].seq;
+  groups.sort((a, b) => lastSeqOf(a) - lastSeqOf(b));
 
-  return groups.map((group, i) => {
+  return groups.map(({ flightId, points: group }, i) => {
     const first = group[0];
     const last = group[group.length - 1];
     const lastSeenMs = Date.parse(last.receivedAt);
@@ -62,8 +75,11 @@ function buildSessions(points, { now = Date.now(), offlineAfterMs, distanceBySeq
     const distance = flightDistance(group);
     if (distanceBySeq) distance.bySeq.forEach((m, seq) => distanceBySeq.set(seq, m));
     if (jumpSeqs) distance.jumpSeqs.forEach(seq => jumpSeqs.add(seq));
+    const id = String(first.seq);
+    if (sessionBySeq) group.forEach(p => sessionBySeq.set(p.seq, id));
     return {
-      id: String(first.seq),
+      id,
+      flightId,
       number: i + 1,
       status: live ? 'live' : 'ended',
       startedAt: first.receivedAt,
