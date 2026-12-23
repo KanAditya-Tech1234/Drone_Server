@@ -20,12 +20,26 @@ const POINT_FIELDS = {
   flightId: 1, batteryHealth: 1, batteryStatus: 1, flightAcres: 1, sessionAcres: 1, totalAcres: 1,
 };
 
+// Points are kept in memory once read, because reading them all from Atlas is
+// slow. Drones looked at longest ago are dropped above this many points in total.
+const MAX_CACHED_POINTS = 100000;
+// A point can be stored slightly after one with a higher seq (two uploads at the
+// same moment), so each check for new points also looks this far back.
+const SEQ_OVERLAP = 50;
+// Enough of a drone's newest points to tell its direction, even while it hovers.
+const LATEST_POINTS = 30;
+const LATEST_FIELDS = {
+  _id: 0, trackerId: 1, lat: 1, lon: 1, receivedAt: 1, seq: 1, flightId: 1, batteryHealth: 1, batteryStatus: 1,
+};
+
 class Store {
   constructor({ uri, dbName = 'drone_tag', defaultIntervalMs = 10000 }) {
     this.uri = uri;
     this.dbName = dbName;
     this.defaultIntervalMs = defaultIntervalMs;
     this.intervalMs = defaultIntervalMs;
+    this.cache = new Map();                  // trackerKey -> points, least recently used first
+    this.loading = new Map();                // trackerKey -> promise of the read in progress
   }
 
   async connect() {
@@ -112,20 +126,56 @@ class Store {
     return list.map(t => t.trackerId);
   }
 
-  async trackerIdFor(trackerKey) {
-    const t = await this.trackers.findOne({ _id: trackerKey });
-    return t ? t.trackerId : null;
+  // Every point of every drone, oldest first. Slow: the pages do not use it.
+  async allPoints() {
+    return this.points.find({}, { projection: POINT_FIELDS }).sort({ seq: 1 }).toArray();
   }
 
-  // Points oldest first; trackerKey null = every drone.
-  async pointsOf(trackerKey) {
-    const filter = trackerKey === null ? {} : { trackerKey };
-    const sort = trackerKey === null ? { seq: 1 } : { trackerKey: 1, seq: 1 };
-    return this.points.find(filter, { projection: POINT_FIELDS }).sort(sort).toArray();
+  // The newest points of one drone, oldest first (for the live map).
+  async latestPoints(trackerKey) {
+    const list = await this.points.find({ trackerKey }, { projection: LATEST_FIELDS })
+      .sort({ trackerKey: -1, seq: -1 }).limit(LATEST_POINTS).toArray();
+    return list.reverse();
   }
 
-  async hasAny(trackerKey) {
-    return !!(await this.points.findOne({ trackerKey }, { projection: { _id: 1 } }));
+  // One drone's points, oldest first. Do not change the returned array.
+  // Requests for the same drone at the same time share one read.
+  pointsOf(trackerKey) {
+    let p = this.loading.get(trackerKey);
+    if (!p) {
+      p = this.readPoints(trackerKey).finally(() => this.loading.delete(trackerKey));
+      this.loading.set(trackerKey, p);
+    }
+    return p;
+  }
+
+  async readPoints(trackerKey) {
+    const read = from => this.points.find({ trackerKey, ...(from ? { seq: { $gt: from } } : {}) }, { projection: POINT_FIELDS })
+      .sort({ trackerKey: 1, seq: 1 }).toArray();
+    const known = this.cache.get(trackerKey);
+    let points = null;
+    if (known) {
+      const lastSeq = known[known.length - 1].seq;
+      const from = lastSeq - SEQ_OVERLAP;
+      const [newer, stillThere] = await Promise.all([
+        from > 0 ? read(from) : read(),
+        this.points.countDocuments({ trackerKey, seq: { $lte: lastSeq } }),
+      ]);
+      // Fewer than we know: points were deleted in the database, so read them all again.
+      if (stillThere >= known.length) points = known.filter(p => p.seq <= from).concat(newer);
+    }
+    if (!points) points = await read();
+
+    this.cache.delete(trackerKey);
+    if (points.length) this.cache.set(trackerKey, points);
+    let total = 0;
+    for (const list of this.cache.values()) total += list.length;
+    for (const [key, list] of this.cache) {
+      if (total <= MAX_CACHED_POINTS || key === trackerKey) break;
+      this.cache.delete(key);
+      total -= list.length;
+    }
+    return points;
   }
 
   // login: { _id: login id, user: id of address + device, at, seenAt, ip, browser, system }
@@ -179,6 +229,7 @@ class Store {
   async reset() {
     await this.points.deleteMany({});
     await this.trackers.deleteMany({});
+    this.cache.clear();
   }
 }
 

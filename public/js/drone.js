@@ -1,8 +1,9 @@
 // Drone dashboard: one drone's flights, path, measuring tool and GPS table.
 (function () {
-  const { el, fmtIST, fmtTimeIST, fmtShortIST, batteryLabel, dash, fmtIndian, fmtM, arrowIcon, pin, getJSON, addBaseLayers } = window.DT;
+  const { el, fmtIST, fmtTimeIST, fmtShortIST, batteryLabel, dash, fmtIndian, fmtM, arrowIcon, pin, getJSON, addBaseLayers, saved } = window.DT;
   const Geo = window.DTGeo;
   const POLL_MS = 5000;
+  const SAVE_EVERY_MS = 30000;            // how often a live flight is written to the browser's copy
   const MIN_PICK = 3;
   const MAX_PICK = 8;
   const $ = id => document.getElementById(id);
@@ -294,8 +295,8 @@
     const sel = $('tracker');
     let list = [];
     try {
-      list = (await getJSON('/api/data')).trackers || [];
-    } catch (err) { /* shown below */ }
+      list = (await getJSON('/api/trackers')).trackers || [];
+    } catch (err) { /* the chosen drone is still added below */ }
     if (!state.trackerId && list.length) {
       state.trackerId = list[list.length - 1];
       history.replaceState(null, '', `/drone?tracker=${encodeURIComponent(state.trackerId)}`);
@@ -306,50 +307,105 @@
     if (match) sel.value = match;
   }
 
-  async function loadFull() {
-    $('exportCsv').href = `/api/export/${encodeURIComponent(state.trackerId)}/csv`;
-    const d = await getJSON(`/api/data/${encodeURIComponent(state.trackerId)}`);
+  // Puts a drone's data (just loaded, or the browser's saved copy) on the page.
+  function show(d, points) {
     state.data = d;
-    state.points = d.points;
+    state.points = points;
     state.sig = signature(d);
-    $('message').textContent = '';
-    const key = `${state.trackerId}|${currentSession() ? currentSession().id : ''}`;
-    drawAll(key !== state.shownKey);
+    const s = currentSession();
+    const key = `${state.trackerId}|${s ? s.id : ''}`;
+    const fit = key !== state.shownKey;
     state.shownKey = key;
+    if (fit) state.picked = [];
+    drawAll(fit);
+  }
+
+  function save(id) {
+    state.savedAt = Date.now();
+    const { points, latest, ...data } = state.data;
+    saved.put(id, { data, points: state.points });
+  }
+
+  // The first load asks for all of this drone's points, later ones only for newer points.
+  async function load(id) {
+    const url = `/api/data/${encodeURIComponent(id)}`;
+    const known = state.points;
+    let d = null;
+    let points = null;
+    if (state.data) {
+      // Ask again for the newest point we have too: its bad-fix flag can change once the next one arrives.
+      const since = known.length >= 2 ? known[known.length - 2].seq : 0;
+      d = await getJSON(`${url}?since=${since}`);
+      if (id !== state.trackerId) return;
+      points = known.filter(p => p.seq <= since).concat(d.points);
+      // Points deleted on the server, or flights split differently: our copy is no use, load it all.
+      if (points.length !== d.pointCount || d.offlineAfterMs !== state.data.offlineAfterMs) points = null;
+    }
+    if (!points) {
+      d = await getJSON(url);
+      if (id !== state.trackerId) return;               // another drone was chosen meanwhile
+      points = d.points;
+    }
+    $('message').textContent = '';
+    if (state.data && signature(d) === state.sig) return;
+    const first = !state.data;
+    show(d, points);
+    if (first || !d.session || d.session.status !== 'live' || Date.now() - state.savedAt > SAVE_EVERY_MS) save(id);
+  }
+
+  // Loads the chosen drone unless that is already under way.
+  async function refresh() {
+    const id = state.trackerId;
+    if (!id || state.loading === id) return;
+    state.loading = id;
+    try {
+      await load(id);
+    } catch (err) {
+      if (id !== state.trackerId) return;
+      if (err.status === 404 && state.data) {           // this drone's data was deleted on the server
+        await saved.remove(id);
+        location.reload();
+        return;
+      }
+      showLoadError(err);
+    } finally {
+      if (state.loading === id) state.loading = '';
+    }
   }
 
   async function poll() {
-    try {
-      if (!state.trackerId) return;
-      if (!state.data) { await loadFull(); return; }
-      // Ask again for the newest point we have too: its bad-fix flag can change once the next one arrives.
-      const known = state.points;
-      const since = known.length >= 2 ? known[known.length - 2].seq : 0;
-      const d = await getJSON(`/api/data/${encodeURIComponent(state.trackerId)}?since=${since}`);
-      const sig = signature(d);
-      if (sig === state.sig) return;
-      state.points = known.filter(p => p.seq <= since).concat(d.points);
-      state.data = { ...d, points: state.points };
-      state.sig = sig;
-      const s = currentSession();
-      const key = `${state.trackerId}|${s ? s.id : ''}`;
-      const fit = key !== state.shownKey;
-      state.shownKey = key;
-      if (fit) state.picked = [];
-      drawAll(fit);
-    } catch (err) {
-      if (err.status !== 404) $('message').textContent = `Could not refresh (${err.message}). Retrying…`;
-    } finally {
-      setTimeout(poll, POLL_MS);
+    await refresh();
+    setTimeout(poll, POLL_MS);
+  }
+
+  // Shows the chosen drone: the saved copy at once if there is one, then whatever is new.
+  async function openDrone() {
+    const id = state.trackerId;
+    $('exportCsv').href = `/api/export/${encodeURIComponent(id)}/csv`;
+    state.data = null; state.points = []; state.savedAt = 0;
+    $('message').textContent = 'Loading flights…';
+    state.loading = id;                                 // the 5-second refresh waits for the saved copy
+    const copy = await saved.get(id);
+    if (id !== state.trackerId) return;
+    state.loading = '';
+    if (copy) {
+      // It may have been live when it was saved.
+      for (const f of [copy.data.session, ...copy.data.sessions]) {
+        if (f && f.status === 'live' && Date.parse(f.offlineAt) < Date.now()) { f.status = 'ended'; f.endedAt = f.lastSeenAt; }
+      }
+      show(copy.data, copy.points);
+      $('message').textContent = 'Checking for new positions…';
     }
+    await refresh();
   }
 
   // ------------------------------------------------------------ controls
   $('tracker').addEventListener('change', e => {
     state.trackerId = e.target.value;
-    state.flight = ''; state.picked = []; state.shownKey = '';
+    state.flight = ''; state.picked = []; state.note = ''; state.shownKey = '';
+    clearPage();
     history.replaceState(null, '', `/drone?tracker=${encodeURIComponent(state.trackerId)}`);
-    loadFull().catch(showLoadError);
+    openDrone();
   });
   $('flight').addEventListener('change', e => {
     state.flight = e.target.value;
@@ -364,21 +420,32 @@
   $('measureClear').addEventListener('click', () => { state.picked = []; state.note = ''; drawMeasure(); drawTableMarks(); });
   $('measureUndo').addEventListener('click', () => { state.picked.pop(); state.note = ''; drawMeasure(); drawTableMarks(); });
 
+  // Nothing of the previous drone stays on the page while the next one loads.
+  function clearPage() {
+    map.closePopup();
+    pathLayer.clearLayers(); boxLayer.clearLayers(); measureLayer.clearLayers();
+    $('chips').replaceChildren();
+    $('rows').replaceChildren();
+    $('flight').replaceChildren(el('option', { value: '' }, 'Latest flight'));
+  }
+
   function showLoadError(err) {
     $('message').textContent = err.status === 404
       ? `No data for drone "${state.trackerId}" yet.`
-      : `Could not load data (${err.message}).`;
+      : `Could not load data (${err.message}). Retrying…`;
   }
 
   (async function init() {
-    await loadTrackers();
+    // The drone is usually known from the address: its data need not wait for the drone list.
+    const names = loadTrackers();
+    if (!state.trackerId) await names;
     if (!state.trackerId) {
       $('message').textContent = 'No drone has sent data yet. Positions appear here as soon as a drone uploads.';
       $('exportCsv').style.display = 'none';
       setTimeout(() => location.reload(), 15000);
       return;
     }
-    try { await loadFull(); } catch (err) { showLoadError(err); }
+    await openDrone();
     setTimeout(poll, POLL_MS);
   })();
 })();

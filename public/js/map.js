@@ -15,59 +15,51 @@
   const dashboardUrl = id => `/drone?tracker=${encodeURIComponent(id)}`;
 
   function popupContent(info) {
-    const { trackerId, session, point } = info;
     return el('div', { class: 'popup' },
-      el('div', { class: 'title' }, trackerId),
-      el('div', { class: 'row' }, session.status === 'live'
+      el('div', { class: 'title' }, info.trackerId),
+      el('div', { class: 'row' }, info.status === 'live'
         ? el('span', { class: 'label live' }, 'Live') : el('span', { class: 'label ended' }, 'Ended')),
-      el('div', { class: 'row small' }, 'Last: ', fmtIST(session.lastSeenAt)),
-      el('div', { class: 'row small' }, 'Battery: ', dash(point && point.batteryHealth), ' ',
-        batteryLabel(point && point.batteryStatus)),
-      el('div', { class: 'actions' }, el('a', { class: 'btn small primary', href: dashboardUrl(trackerId) }, 'Open dashboard')));
+      el('div', { class: 'row small' }, 'Last: ', fmtIST(info.lastSeenAt)),
+      el('div', { class: 'row small' }, 'Battery: ', dash(info.batteryHealth), ' ',
+        batteryLabel(info.batteryStatus)),
+      el('div', { class: 'actions' }, el('a', { class: 'btn small primary', href: dashboardUrl(info.trackerId) }, 'Open dashboard')));
   }
 
   function draw(data) {
-    const latestPoint = new Map();
-    for (const p of data.points || []) latestPoint.set(String(p.trackerId).toLowerCase(), p);
-
     const seen = new Set();
     const rows = [];
     const bounds = [];
-    for (const ts of data.trackerStatus || []) {
-      const s = ts.session;
-      if (!s) continue;
-      const key = ts.trackerId.toLowerCase();
-      const pos = s.current || s.end;
-      const live = s.status === 'live';
-      const info = { trackerId: ts.trackerId, session: s, point: latestPoint.get(key) };
+    for (const info of data.drones || []) {
+      const key = info.trackerId.toLowerCase();
+      const live = info.status === 'live';
       seen.add(key);
-      bounds.push([pos.lat, pos.lon]);
+      bounds.push([info.lat, info.lon]);
 
       let entry = markers.get(key);
       if (entry && entry.live !== live) { entry.marker.remove(); markers.delete(key); entry = null; }
       if (!entry) {
         const marker = live
-          ? L.marker([pos.lat, pos.lon], { icon: arrowIcon(s.headingDeg), title: ts.trackerId })
-          : L.circleMarker([pos.lat, pos.lon], { radius: 10, color: '#fff', weight: 3, fillColor: ENDED_COLOR, fillOpacity: 1, className: 'ended-dot' });
+          ? L.marker([info.lat, info.lon], { icon: arrowIcon(info.headingDeg), title: info.trackerId })
+          : L.circleMarker([info.lat, info.lon], { radius: 10, color: '#fff', weight: 3, fillColor: ENDED_COLOR, fillOpacity: 1, className: 'ended-dot' });
         marker.bindPopup('', { autoPan: false, closeButton: !canHover });
         if (canHover) {
           marker.on('mouseover', () => marker.openPopup());
-          marker.on('click', () => { location.href = dashboardUrl(ts.trackerId); });
+          marker.on('click', () => { location.href = dashboardUrl(info.trackerId); });
         }
         marker.addTo(map);
         entry = { marker, live };
         markers.set(key, entry);
       } else {
-        entry.marker.setLatLng([pos.lat, pos.lon]);
-        if (live) entry.marker.setIcon(arrowIcon(s.headingDeg));
+        entry.marker.setLatLng([info.lat, info.lon]);
+        if (live) entry.marker.setIcon(arrowIcon(info.headingDeg));
       }
       entry.marker.setPopupContent(popupContent(info));
 
       rows.push(el('li', {},
-        el('button', { type: 'button', onclick: () => { map.setView([pos.lat, pos.lon], Math.max(map.getZoom(), 16)); entry.marker.openPopup(); } },
-          el('span', { class: 'id' }, ts.trackerId),
+        el('button', { type: 'button', onclick: () => { map.setView([info.lat, info.lon], Math.max(map.getZoom(), 16)); entry.marker.openPopup(); } },
+          el('span', { class: 'id' }, info.trackerId),
           live ? el('span', { class: 'label live' }, 'Live') : el('span', { class: 'label ended' }, 'Ended'),
-          el('span', { class: 'seen' }, 'Last seen ', fmtIST(s.lastSeenAt)))));
+          el('span', { class: 'seen' }, 'Last seen ', fmtIST(info.lastSeenAt)))));
     }
     for (const [key, entry] of markers) {
       if (!seen.has(key)) { entry.marker.remove(); markers.delete(key); }
@@ -83,7 +75,7 @@
 
   async function refresh() {
     try {
-      draw(await getJSON('/api/data'));
+      draw(await getJSON('/api/live'));
     } catch (err) {
       statusEl.textContent = `Could not load data (${err.message}). Retrying…`;
     } finally {

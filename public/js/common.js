@@ -105,6 +105,38 @@
     return body;
   }
 
+  // Drone data already loaded is kept in the browser (IndexedDB), so coming back to
+  // a drone shows it at once and only newer points are fetched. Without IndexedDB
+  // everything still works, just without the saved copy.
+  // Raise the number in the name when the saved points would no longer fit the page.
+  const SAVED_DB = 'dt-saved-1';
+  function savedStore(mode, action) {
+    return new Promise(resolve => {
+      const giveUp = () => resolve(null);
+      try {
+        const open = indexedDB.open(SAVED_DB, 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('drones');
+        open.onerror = giveUp;
+        open.onblocked = giveUp;
+        open.onsuccess = () => {
+          const db = open.result;
+          try {
+            const tx = db.transaction('drones', mode);
+            const req = action(tx.objectStore('drones'));
+            tx.oncomplete = () => { db.close(); resolve(req.result ?? null); };
+            tx.onerror = tx.onabort = () => { db.close(); giveUp(); };
+          } catch (err) { db.close(); giveUp(); }
+        };
+      } catch (err) { giveUp(); }
+    });
+  }
+  const saved = {
+    get: id => savedStore('readonly', s => s.get(id.toLowerCase())),
+    put: (id, value) => savedStore('readwrite', s => s.put(value, id.toLowerCase())),
+    remove: id => savedStore('readwrite', s => s.delete(id.toLowerCase())),
+    clear: () => savedStore('readwrite', s => s.clear()),
+  };
+
   // Street map and satellite photos, with a switch in the map's top-right corner.
   // The choice is remembered, so both pages open with the view last used.
   const BASE_KEY = 'dt-base-layer';
@@ -140,11 +172,12 @@
     const out = document.getElementById('logout');
     if (out) {
       out.addEventListener('click', async () => {
+        await saved.clear();
         await fetch('/auth/logout', { method: 'POST' }).catch(() => {});
         location.href = '/login';
       });
     }
   });
 
-  window.DT = { el, fmtIST, fmtTimeIST, fmtShortIST, batteryClass, batteryLabel, dash, fmtIndian, fmtM, fmtDuration, arrowIcon, pin, getJSON, addBaseLayers, ENDED_COLOR };
+  window.DT = { el, fmtIST, fmtTimeIST, fmtShortIST, batteryClass, batteryLabel, dash, fmtIndian, fmtM, fmtDuration, arrowIcon, pin, getJSON, addBaseLayers, saved, ENDED_COLOR };
 })();

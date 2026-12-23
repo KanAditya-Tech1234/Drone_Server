@@ -179,19 +179,44 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
   }));
 
   // ------------------------------------------------------------------
+  // GET /api/trackers (drone names) and GET /api/live (for the live map:
+  // each drone's latest position only, no history)
+  // ------------------------------------------------------------------
+  app.get('/api/trackers', wrap(async (req, res) => {
+    res.set('Cache-Control', 'no-store').json({ status: 'ok', trackers: await store.trackerList() });
+  }));
+
+  app.get('/api/live', wrap(async (req, res) => {
+    const trackers = await store.trackerList();
+    const drones = await Promise.all(trackers.map(async trackerId => {
+      const points = await store.latestPoints(trackerId.toLowerCase());
+      const flight = sessionsOf(points).pop();
+      if (!flight) return null;
+      const last = points.find(p => p.seq === flight.lastSeq);
+      return {
+        trackerId, status: flight.status, lastSeenAt: flight.lastSeenAt,
+        lat: last.lat, lon: last.lon, headingDeg: flight.headingDeg,
+        batteryHealth: last.batteryHealth, batteryStatus: last.batteryStatus,
+      };
+    }));
+    res.set('Cache-Control', 'no-store').json({
+      status: 'ok', serverTime: new Date(now()).toISOString(), drones: drones.filter(Boolean),
+    });
+  }));
+
+  // ------------------------------------------------------------------
   // GET /api/data/<TrackerId>  and  GET /api/data
   // ------------------------------------------------------------------
   app.get('/api/data/:trackerId?', wrap(async (req, res) => {
     const trackerId = req.params.trackerId;
     const trackerKey = trackerId === undefined ? null : String(trackerId).toLowerCase();
 
-    if (trackerKey !== null && !(await store.hasAny(trackerKey))) {
-      return fail(res, 404, `no data for tracker "${trackerId}"`, { trackers: await store.trackerList() });
-    }
-
     const [allPoints, trackers, seq] = await Promise.all([
-      store.pointsOf(trackerKey), store.trackerList(), store.currentSeq(),
+      trackerKey === null ? store.allPoints() : store.pointsOf(trackerKey), store.trackerList(), store.currentSeq(),
     ]);
+    if (trackerKey !== null && !allPoints.length) {
+      return fail(res, 404, `no data for tracker "${trackerId}"`, { trackers });
+    }
 
     const distanceBySeq = new Map();
     const jumpSeqs = new Set();
@@ -227,7 +252,7 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
 
     res.set('Cache-Control', 'no-store').json({
       status: 'ok',
-      trackerId: trackerKey === null ? null : await store.trackerIdFor(trackerKey),
+      trackerId: trackerKey === null ? null : trackers.find(id => id.toLowerCase() === trackerKey) ?? trackerId,
       trackers,
       intervalMs: store.intervalMs,
       serverTime: new Date(now()).toISOString(),
