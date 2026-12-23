@@ -28,6 +28,8 @@ const MAX_CACHED_POINTS = 100000;
 const SEQ_OVERLAP = 50;
 // Enough of a drone's newest points to tell its direction, even while it hovers.
 const LATEST_POINTS = 30;
+// Enough to split a drone's points into flights; much smaller than whole points.
+const INDEX_FIELDS = { _id: 0, seq: 1, flightId: 1, receivedAt: 1 };
 const LATEST_FIELDS = {
   _id: 0, trackerId: 1, lat: 1, lon: 1, receivedAt: 1, seq: 1, flightId: 1, batteryHealth: 1, batteryStatus: 1,
 };
@@ -38,7 +40,7 @@ class Store {
     this.dbName = dbName;
     this.defaultIntervalMs = defaultIntervalMs;
     this.intervalMs = defaultIntervalMs;
-    this.cache = new Map();                  // trackerKey -> points, least recently used first
+    this.cache = new Map();                  // trackerKey -> { index, bySeq }, least recently used first
     this.loading = new Map();                // trackerKey -> promise of the read in progress
   }
 
@@ -138,44 +140,73 @@ class Store {
     return list.reverse();
   }
 
-  // One drone's points, oldest first. Do not change the returned array.
-  // Requests for the same drone at the same time share one read.
-  pointsOf(trackerKey) {
+  // One drone's points, oldest first.
+  async pointsOf(trackerKey) {
+    const drone = await this.droneIndex(trackerKey, POINT_FIELDS);
+    return this.pointsAt(trackerKey, drone, drone.index.map(p => p.seq));
+  }
+
+  // What is known of one drone: { index, bySeq }. index lists all of its points,
+  // oldest first, with at least INDEX_FIELDS; bySeq holds the whole points read so
+  // far. Do not change either. Requests at the same time share one read.
+  droneIndex(trackerKey, fields = INDEX_FIELDS) {
     let p = this.loading.get(trackerKey);
     if (!p) {
-      p = this.readPoints(trackerKey).finally(() => this.loading.delete(trackerKey));
+      p = this.readIndex(trackerKey, fields).finally(() => this.loading.delete(trackerKey));
       this.loading.set(trackerKey, p);
     }
     return p;
   }
 
-  async readPoints(trackerKey) {
-    const read = from => this.points.find({ trackerKey, ...(from ? { seq: { $gt: from } } : {}) }, { projection: POINT_FIELDS })
+  async readIndex(trackerKey, fields) {
+    const read = from => this.points.find({ trackerKey, ...(from ? { seq: { $gt: from } } : {}) }, { projection: fields })
       .sort({ trackerKey: 1, seq: 1 }).toArray();
     const known = this.cache.get(trackerKey);
-    let points = null;
+    let drone = null;
+    let fresh;
     if (known) {
-      const lastSeq = known[known.length - 1].seq;
-      const from = lastSeq - SEQ_OVERLAP;
+      const lastSeq = known.index[known.index.length - 1].seq;
+      const from = Math.max(0, lastSeq - SEQ_OVERLAP);
       const [newer, stillThere] = await Promise.all([
-        from > 0 ? read(from) : read(),
+        read(from),
         this.points.countDocuments({ trackerKey, seq: { $lte: lastSeq } }),
       ]);
       // Fewer than we know: points were deleted in the database, so read them all again.
-      if (stillThere >= known.length) points = known.filter(p => p.seq <= from).concat(newer);
+      if (stillThere >= known.index.length) {
+        fresh = newer;
+        drone = { index: known.index.filter(p => p.seq <= from).concat(newer), bySeq: known.bySeq };
+      }
     }
-    if (!points) points = await read();
+    if (!drone) {
+      fresh = await read();
+      drone = { index: fresh, bySeq: new Map() };
+    }
+    if (fields === POINT_FIELDS) fresh.forEach(p => drone.bySeq.set(p.seq, p));
 
     this.cache.delete(trackerKey);
-    if (points.length) this.cache.set(trackerKey, points);
+    if (drone.index.length) this.cache.set(trackerKey, drone);
     let total = 0;
-    for (const list of this.cache.values()) total += list.length;
-    for (const [key, list] of this.cache) {
+    for (const d of this.cache.values()) total += d.index.length;
+    for (const [key, d] of this.cache) {
       if (total <= MAX_CACHED_POINTS || key === trackerKey) break;
       this.cache.delete(key);
-      total -= list.length;
+      total -= d.index.length;
     }
-    return points;
+    return drone;
+  }
+
+  // The whole points with these seqs (ascending); only those not read before come from MongoDB.
+  async pointsAt(trackerKey, { index, bySeq }, seqs) {
+    const missing = seqs.filter(seq => !bySeq.has(seq));
+    if (missing.length) {
+      const [from, to] = [missing[0], missing[missing.length - 1]];
+      // With other flights in between, the points are named one by one so those are not read too.
+      const inRange = index.filter(p => p.seq >= from && p.seq <= to).length;
+      const seq = inRange === missing.length ? { $gte: from, $lte: to } : { $in: missing };
+      const found = await this.points.find({ trackerKey, seq }, { projection: POINT_FIELDS }).toArray();
+      found.forEach(p => bySeq.set(p.seq, p));
+    }
+    return seqs.map(seq => bySeq.get(seq)).filter(Boolean);
   }
 
   // login: { _id: login id, user: id of address + device, at, seenAt, ip, browser, system }

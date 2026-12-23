@@ -149,8 +149,10 @@ Settings through the same endpoint: `{"intervalMs": 10000}` (1000..300000) and `
 - `GET /api/data`: every point of every drone, with `trackerStatus`. Slow with much data; the pages do not use it.
 - `GET /api/live`: each drone's latest position, status and battery, for the Live map.
 - `GET /api/trackers`: the drone names.
+- `GET /api/flights/<TrackerId>?flight=<id>`: the list of a drone's flights and the points of one of them (default:
+  the latest), for the dashboard. `&since=<seq>`: only newer points.
 
-**What the pages load**: the Live map loads only the latest positions. The dashboard loads only the chosen drone, and
+**What the pages load**: the Live map loads only the latest positions. The dashboard loads only the chosen flight, and
 keeps it in the browser (IndexedDB): coming back shows it at once and fetches only newer points. *Log out* deletes that
 copy. The server also keeps points it has read in memory, up to 100,000, and then reads only new ones from MongoDB.
 

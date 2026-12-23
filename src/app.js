@@ -6,7 +6,7 @@ const multer = require('multer');
 const { createAuth } = require('./auth');
 const { createAdmin } = require('./admin');
 const { readReport, hasCoordinates } = require('./fields');
-const { buildSessions } = require('./sessions');
+const { buildSessions, splitFlights, summarize, describe } = require('./sessions');
 const { pointsToCsv, toIST } = require('./csv');
 
 // Big enough that an old camera upload is read and thrown away instead of refused.
@@ -201,6 +201,35 @@ function createApp({ store, sessionSecret, offlineAfterSeconds = 300, allowReset
     }));
     res.set('Cache-Control', 'no-store').json({
       status: 'ok', serverTime: new Date(now()).toISOString(), drones: drones.filter(Boolean),
+    });
+  }));
+
+  // ------------------------------------------------------------------
+  // GET /api/flights/<TrackerId>?flight=<id>  (for the dashboard): the list of
+  // flights and the points of ONE of them (the latest if flight is left out or unknown)
+  // ------------------------------------------------------------------
+  app.get('/api/flights/:trackerId', wrap(async (req, res) => {
+    const trackerKey = req.params.trackerId.toLowerCase();
+    const drone = await store.droneIndex(trackerKey);
+    if (!drone.index.length) return fail(res, 404, `no data for tracker "${req.params.trackerId}"`);
+
+    const time = { now: now(), offlineAfterMs: offlineAfterMs() };
+    const flights = splitFlights(drone.index, time.offlineAfterMs);
+    const sessions = flights.map((f, i, all) => summarize(f, i, all, time));
+    const asked = sessions.findIndex(s => s.id === req.query.flight);
+    const i = asked >= 0 ? asked : sessions.length - 1;
+
+    const points = await store.pointsAt(trackerKey, drone, flights[i].points.map(p => p.seq));
+    if (!points.length) return fail(res, 404, 'this flight was deleted');
+    const distanceBySeq = new Map();
+    const jumpSeqs = new Set();
+    const session = describe(sessions[i], points, { distanceBySeq, jumpSeqs });
+    const since = Number(req.query.since) || 0;
+    res.set('Cache-Control', 'no-store').json({
+      status: 'ok', intervalMs: store.intervalMs, offlineAfterMs: time.offlineAfterMs, sessions, session,
+      points: points.filter(p => p.seq > since).map(p => ({
+        ...p, distanceFromStartM: distanceBySeq.get(p.seq), ...(jumpSeqs.has(p.seq) ? { gpsJump: true } : {}),
+      })),
     });
   }));
 

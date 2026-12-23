@@ -105,11 +105,13 @@
     return body;
   }
 
-  // Drone data already loaded is kept in the browser (IndexedDB), so coming back to
-  // a drone shows it at once and only newer points are fetched. Without IndexedDB
+  // Flights already loaded are kept in the browser (IndexedDB), so coming back to
+  // one shows it at once and only newer points are fetched. Each drone has one entry
+  // per loaded flight, and its list of flights under the flight id ''. Without IndexedDB
   // everything still works, just without the saved copy.
   // Raise the number in the name when the saved points would no longer fit the page.
-  const SAVED_DB = 'dt-saved-1';
+  const SAVED_DB = 'dt-saved-2';
+  try { indexedDB.deleteDatabase('dt-saved-1'); } catch (err) { /* no IndexedDB */ }
   function savedStore(mode, action) {
     return new Promise(resolve => {
       const giveUp = () => resolve(null);
@@ -131,9 +133,9 @@
     });
   }
   const saved = {
-    get: id => savedStore('readonly', s => s.get(id.toLowerCase())),
-    put: (id, value) => savedStore('readwrite', s => s.put(value, id.toLowerCase())),
-    remove: id => savedStore('readwrite', s => s.delete(id.toLowerCase())),
+    get: (drone, flight) => savedStore('readonly', s => s.get([drone.toLowerCase(), flight])),
+    put: (drone, flight, value) => savedStore('readwrite', s => s.put(value, [drone.toLowerCase(), flight])),
+    remove: drone => savedStore('readwrite', s => s.delete(IDBKeyRange.bound([drone.toLowerCase()], [drone.toLowerCase(), []]))),
     clear: () => savedStore('readwrite', s => s.clear()),
   };
 
